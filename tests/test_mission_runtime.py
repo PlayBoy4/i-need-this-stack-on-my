@@ -147,7 +147,7 @@ def test_seat_assignment_uses_existing_seat_registry(tmp_path):
 
 def test_memory_save_writes_real_mission_record(tmp_path):
     engine = runtime(tmp_path)
-    mission = engine.run_mission("Create an automation workflow for lead follow-up")
+    mission = engine.run_mission_from_executive_command_center("Create an automation workflow for lead follow-up")
     saved = mission["memory_path"]
 
     data = json.loads(Path(saved).read_text())
@@ -170,7 +170,7 @@ def test_mission_engine_calls_seat_assignment_and_execution(tmp_path):
         execution_engine=execution_engine,
     )
 
-    mission = engine.run_mission("Build a landing page for my daycare")
+    mission = engine.run_mission_from_executive_command_center("Build a landing page for my daycare")
 
     assert mission["status"] == "complete"
     assert mission["mission_type"] == "business_development"
@@ -213,7 +213,7 @@ def test_mission_judge_falls_back_if_fable_fails(tmp_path):
         execution_engine=FakeExecutionEngine(fail_fable=True),
     )
 
-    mission = engine.run_mission("Build a landing page for my daycare")
+    mission = engine.run_mission_from_executive_command_center("Build a landing page for my daycare")
 
     assert mission["status"] == "complete"
     assert mission["final_answer"] == "judge answer from openai/gpt-4o"
@@ -233,7 +233,7 @@ def test_mission_judge_falls_back_on_soft_refusal(tmp_path):
         execution_engine=execution_engine,
     )
 
-    mission = engine.run_mission("Build a landing page for my daycare")
+    mission = engine.run_mission_from_executive_command_center("Build a landing page for my daycare")
 
     assert mission["status"] == "complete"
     assert len(execution_engine.calls) == 3
@@ -261,7 +261,7 @@ def test_mission_engine_marks_execution_failure_needs_review(tmp_path):
         execution_engine=FailingExecutionEngine(),
     )
 
-    mission = engine.run_mission("Build a landing page for my daycare")
+    mission = engine.run_mission_from_executive_command_center("Build a landing page for my daycare")
 
     assert mission["status"] == "needs_review"
     assert mission["final_answer"] == "OpenRouter unavailable"
@@ -275,6 +275,7 @@ def test_mission_api_response_shape(tmp_path):
     )
 
     assert result["ok"] is True
+    assert result["command"]["mission"]["id"] == result["mission"]["id"]
     mission = result["mission"]
     assert mission["id"]
     assert mission["status"] == "complete"

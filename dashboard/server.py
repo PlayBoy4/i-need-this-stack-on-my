@@ -824,12 +824,25 @@ def run_trademaster_review(payload: dict) -> dict:
     return {"ok": True, "message": f"Trade review saved: {saved}", "saved": str(saved), "trademaster": trademaster_status()}
 
 
-def mission_response(payload: dict, runtime: MissionRuntime | None = None) -> dict:
+def mission_response(
+    payload: dict,
+    runtime: MissionRuntime | None = None,
+    command_center: ExecutiveCommandCenter | None = None,
+) -> dict:
     user_goal = str(payload.get("user_goal") or payload.get("goal") or payload.get("task") or "").strip()
     if not user_goal:
         return {"ok": False, "message": "user_goal is required."}
-    mission = (runtime or MISSION_RUNTIME).run_mission(user_goal)
-    return {"ok": True, "mission": mission}
+    center = command_center
+    if center is None and runtime is not None:
+        runtime_memory_dir = getattr(runtime, "memory_dir", ROOT / "flint" / "memory" / "missions")
+        center = ExecutiveCommandCenter(
+            mission_runtime=runtime,
+            memory_dir=Path(runtime_memory_dir).parent / "executive",
+        )
+    center = center or EXECUTIVE_COMMAND_CENTER
+    command = center.run_command(user_goal)
+    mission = command.get("mission") or {}
+    return {"ok": True, "mission": mission, "command": command}
 
 
 def executive_command_response(payload: dict, command_center: ExecutiveCommandCenter | None = None) -> dict:

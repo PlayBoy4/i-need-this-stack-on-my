@@ -19,8 +19,16 @@ class FakeExecutionEngine:
         }
 
 
+class FakeModelRouter:
+    def __init__(self):
+        self.engine = FakeExecutionEngine()
+
+    def route(self, *, task, seat_plan, memory_context=None):
+        return self.engine.execute(task=task, plan=seat_plan, memory_context=memory_context)
+
+
 def mock_execution(monkeypatch):
-    monkeypatch.setattr("dashboard.server.ExecutionEngine.load", lambda: FakeExecutionEngine())
+    monkeypatch.setattr("dashboard.server.MODEL_ROUTER", FakeModelRouter())
 
 
 def test_detects_use_fusiondesk_prefix():
