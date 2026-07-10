@@ -6,6 +6,7 @@ load_dotenv(Path(__file__).resolve().parents[1] / ".env", override=True)
 import os
 
 import json
+import importlib.util
 import re
 import shlex
 import signal
@@ -27,7 +28,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from fusiondesk.core import ExecutiveCommandCenter, ExecutionEngine, MissionRuntime, SeatAssignmentEngine
+from fusiondesk.core import BugReadyAgent, ExecutiveCommandCenter, ExecutionEngine, MissionRuntime, SeatAssignmentEngine
+from fusiondesk.core.model_router import ModelRouter
 from fusiondesk.core.execution import (
     OpenRouterConnector,
     estimate_message_tokens,
@@ -48,6 +50,7 @@ RUNTIME_DIR = ROOT / "dashboard" / "runtime"
 RUNTIME_DIR.mkdir(parents=True, exist_ok=True)
 TRACE_LOG = LOG_DIR / "fusiondesk-debug.log"
 SESSION_STORE_PATH = RUNTIME_DIR / "sessions.json"
+INCIDENT_STORE_PATH = RUNTIME_DIR / "incidents.json"
 CAPABILITY_MATRIX_PATH = ROOT / "fusiondesk" / "capabilities" / "matrix.json"
 CONNECTOR_REGISTRY_PATH = ROOT / "fusiondesk" / "connectors" / "registry.json"
 TRADEMASTER_STATS = ROOT / "flint" / "memory" / "trading" / "stats.md"
@@ -188,7 +191,9 @@ class SessionStore:
 
 SESSION_STORE = SessionStore(SESSION_STORE_PATH)
 MISSION_RUNTIME = MissionRuntime.load()
+MODEL_ROUTER = ModelRouter.load()
 EXECUTIVE_COMMAND_CENTER = ExecutiveCommandCenter(mission_runtime=MISSION_RUNTIME)
+BUGREADY_AGENT = BugReadyAgent(INCIDENT_STORE_PATH)
 TELEGRAM_SERVICE = None
 
 
@@ -709,6 +714,79 @@ def system_health() -> dict:
     }
 
 
+def diagnostics_snapshot(extra: dict | None = None) -> dict:
+    try:
+        current_health = system_health()
+        health_endpoint = {"ok": bool(current_health.get("ok")), "status": "ok"}
+    except Exception as exc:
+        current_health = {"ok": False, "message": str(exc)}
+        health_endpoint = {"ok": False, "status": "failure", "error": str(exc)}
+
+    port_pid = lsof_port_pid(PORT)
+    own_pid = str(os.getpid())
+    snapshot = {
+        "health_endpoint": health_endpoint,
+        "system_health": current_health,
+        "model_health": current_health.get("model_health", {}) if isinstance(current_health, dict) else {},
+        "openrouter_api_key_present": bool(os.environ.get("OPENROUTER_API_KEY")),
+        "python_dependencies": [
+            {"name": "dotenv", "ok": importlib.util.find_spec("dotenv") is not None},
+        ],
+        "dashboard_port": {
+            "port": PORT,
+            "pid": port_pid,
+            "own_pid": own_pid,
+            "conflict": bool(port_pid and port_pid != own_pid),
+        },
+    }
+    if extra:
+        snapshot.update(extra)
+    return snapshot
+
+
+def diagnostics_incidents(agent: BugReadyAgent | None = None, *, include_resolved: bool = False) -> dict:
+    agent = agent or BUGREADY_AGENT
+    incidents = agent.list_incidents(include_resolved=include_resolved)
+    return {
+        "ok": True,
+        "incidents": incidents,
+        "active_count": len([incident for incident in incidents if incident.get("status") in {"open", "diagnosing", "recovering", "needs_approval"}]),
+        "active_alert": agent.active_alert(),
+    }
+
+
+def diagnostics_scan(payload: dict | None = None, agent: BugReadyAgent | None = None) -> dict:
+    payload = payload or {}
+    agent = agent or BUGREADY_AGENT
+    snapshot = diagnostics_snapshot(payload.get("snapshot") if isinstance(payload.get("snapshot"), dict) else payload)
+    incidents = agent.diagnose(snapshot)
+    return {
+        "ok": True,
+        "incidents": incidents,
+        "active_count": len(incidents),
+        "active_alert": agent.active_alert(),
+    }
+
+
+def diagnostics_recover(payload: dict, agent: BugReadyAgent | None = None) -> dict:
+    agent = agent or BUGREADY_AGENT
+    incident_id = str(payload.get("incident_id") or "").strip()
+    action = payload.get("action") or ""
+    incidents = agent.list_incidents(include_resolved=True)
+    incident = next((item for item in incidents if item.get("incident_id") == incident_id), None)
+    if not incident:
+        return {"ok": False, "message": "Incident not found.", "status": "not_found"}
+    recovery_action: str | dict = action
+    if isinstance(payload.get("validation"), dict):
+        recovery_action = {"action": action, "validation": payload["validation"]}
+    updated = agent.recover(incident, recovery_action)
+    return {
+        "ok": updated.get("status") in {"resolved", "diagnosing", "recovering", "needs_approval"},
+        "incident": updated,
+        "active_alert": agent.active_alert(),
+    }
+
+
 def trademaster_status() -> dict:
     reviews = sorted(TRADEMASTER_REVIEWS.glob("*.md")) if TRADEMASTER_REVIEWS.exists() else []
     recent_reviews = [
@@ -1197,7 +1275,7 @@ def fusiondesk_chat(prompt: str, history: list[dict] | None = None) -> dict:
     memory_context = build_fusiondesk_memory_context((history or []) + [{"role": "user", "content": prompt}], result)
     trace("fusiondesk_chat.skill_detection", selected_skill=result.get("selected_skill"))
     trace("fusiondesk_chat.execution.start", connector="openrouter")
-    execution = ExecutionEngine.load().execute(task=task, plan=result, memory_context=memory_context)
+    execution = MODEL_ROUTER.route(task=task, seat_plan=result, memory_context=memory_context)
     trace(
         "fusiondesk_chat.execution.returned",
         ok=execution.get("ok"),
@@ -1405,14 +1483,14 @@ def run_reality_smoke(payload: dict, execution_engine: ExecutionEngine | None = 
         "warnings": [],
     }
     started = time.perf_counter()
-    engine = execution_engine or ExecutionEngine.load()
-    execution = engine.execute(
+    router = ModelRouter(execution_engine=execution_engine or ExecutionEngine.load())
+    execution = router.route(
         task=(
             "Complete this FusionDesk reality smoke test. "
             "Return one concise sentence describing the completed task.\n\n"
             f"Task: {task}"
         ),
-        plan=plan,
+        seat_plan=plan,
         memory_context={
             "recap": "Reality smoke test. This must be a real model execution result saved to a visible file.",
             "tool_state": {
@@ -1558,7 +1636,7 @@ class Handler(BaseHTTPRequestHandler):
             }
         )
         streamed = ""
-        for event in ExecutionEngine.load().execute_stream(task=task, plan=result, memory_context=memory_context):
+        for event in MODEL_ROUTER.route_stream(task=task, seat_plan=result, memory_context=memory_context):
             if event.get("type") == "token":
                 streamed += event.get("text") or ""
                 if session_id and assistant_id:
@@ -1598,6 +1676,10 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/system/health":
             self.send_json(system_health())
+            return
+        if path == "/api/diagnostics/incidents":
+            include_resolved = (query.get("include_resolved") or ["false"])[0].casefold() in {"1", "true", "yes"}
+            self.send_json(diagnostics_incidents(include_resolved=include_resolved))
             return
         if path == "/api/reality/audit":
             self.send_json(runtime_reality_audit())
@@ -1742,6 +1824,16 @@ class Handler(BaseHTTPRequestHandler):
             trace("router.model.generate", route_selected="openrouter_model_generate", skipped_local_model=True)
             result = model_generate_response(payload)
             self.send_json(result, 200 if result.get("ok") else 502)
+            return
+        if path == "/api/diagnostics/scan":
+            trace("router.diagnostics.scan", route_selected="bugready", skipped_local_model=True)
+            result = diagnostics_scan(payload)
+            self.send_json(result, 200 if result.get("ok") else 500)
+            return
+        if path == "/api/diagnostics/recover":
+            trace("router.diagnostics.recover", route_selected="bugready", skipped_local_model=True)
+            result = diagnostics_recover(payload)
+            self.send_json(result, 200 if result.get("ok") else 404)
             return
         if path == "/api/reality/smoke":
             trace("router.reality.smoke", route_selected="openrouter_reality_smoke", skipped_local_model=True)

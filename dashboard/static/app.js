@@ -8,6 +8,7 @@ const state = {
   streaming: false,
   currentMission: null,
   currentExecutiveCommand: null,
+  activeIncident: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -150,7 +151,7 @@ async function refresh() {
     $("flintStatus").textContent = data.flint.installed ? "Installed" : "Ready to add";
     $("flintInstall").textContent = data.flint.installCommand;
   }
-  await Promise.allSettled([loadExecutiveDashboard(), loadTradeMaster(), loadCapabilities(), loadMissions(), loadSystemHealth()]);
+  await Promise.allSettled([loadExecutiveDashboard(), loadTradeMaster(), loadCapabilities(), loadMissions(), loadSystemHealth(), loadBugReadyAlert()]);
 }
 
 function introMessage() {
@@ -351,6 +352,76 @@ async function loadSystemHealth() {
     return;
   }
   renderSystemHealth(data);
+}
+
+async function loadBugReadyAlert() {
+  const alert = $("bugreadyAlert");
+  if (!alert) return;
+  try {
+    const data = await api("/api/diagnostics/incidents");
+    const active = data.active_alert;
+    state.activeIncident = active || null;
+    if (!active) {
+      alert.classList.add("hidden");
+      alert.innerHTML = "";
+      return;
+    }
+    alert.classList.remove("hidden");
+    alert.innerHTML = `
+      <div>
+        <span class="bugready-severity">${escapeHtml(active.severity || "incident")}</span>
+        <strong>${escapeHtml(active.problem || "FusionDesk is degraded.")}</strong>
+        <p>Affected: ${escapeHtml(active.affected_capability || "Unknown")} · Cause: ${escapeHtml(active.likely_cause || "Unknown")} · State: ${escapeHtml(active.current_state || "No recovery selected")}</p>
+      </div>
+      <div class="bugready-actions">
+        <button id="bugreadyDiagnoseBtn" type="button">Diagnose</button>
+        <button id="bugreadyDetailsBtn" class="primary" type="button">View Details</button>
+      </div>
+    `;
+    $("bugreadyDiagnoseBtn").addEventListener("click", async () => {
+      await runDiagnosticScan();
+    });
+    $("bugreadyDetailsBtn").addEventListener("click", async () => {
+      showView("settings");
+      await loadDiagnosticsSettings();
+    });
+  } catch (error) {
+    console.warn("[FusionDeskTrace] BugReady incidents unavailable", error);
+    alert.classList.add("hidden");
+  }
+}
+
+async function runDiagnosticScan() {
+  toast("Running diagnostics...");
+  await api("/api/diagnostics/scan", { method: "POST", body: "{}" });
+  await Promise.allSettled([loadBugReadyAlert(), loadDiagnosticsSettings()]);
+}
+
+async function loadDiagnosticsSettings() {
+  if (!$("diagnosticsIncidents")) return;
+  const data = await api("/api/diagnostics/incidents?include_resolved=true");
+  const incidents = data.incidents || [];
+  $("diagnosticsIncidents").innerHTML = incidents.map((incident) => `
+    <div class="incident-row">
+      <div>
+        <span>${escapeHtml(incident.severity || "unknown")} · ${escapeHtml(incident.status || "unknown")}</span>
+        <strong>${escapeHtml(incident.symptom || "Unknown incident")}</strong>
+        <small>${escapeHtml(incident.component || "Unknown component")}</small>
+      </div>
+      <div>
+        <span>Likely Cause</span>
+        <strong>${escapeHtml(incident.likely_cause || "Unknown")}</strong>
+      </div>
+      <div>
+        <span>Recovery</span>
+        <strong>${escapeHtml(incident.recommended_action || "None")} · ${escapeHtml(incident.repair_level || "unknown")}</strong>
+      </div>
+      <div>
+        <span>Validation</span>
+        <strong>${escapeHtml(incident.validation?.message || (incident.validation?.passed ? "Passed" : "Not validated"))}</strong>
+      </div>
+    </div>
+  `).join("") || `<p class="muted">No active incidents.</p>`;
 }
 
 function renderSystemHealth(data) {
@@ -608,11 +679,17 @@ function setupVoiceRecognition() {
 
 document.querySelectorAll(".nav").forEach((button) => {
   button.addEventListener("click", () => {
-    document.querySelectorAll(".nav, .view").forEach((el) => el.classList.remove("active"));
-    button.classList.add("active");
-    $(button.dataset.view).classList.add("active");
+    showView(button.dataset.view);
+    if (button.dataset.view === "settings") loadDiagnosticsSettings();
   });
 });
+
+function showView(view) {
+  document.querySelectorAll(".nav, .view").forEach((el) => el.classList.remove("active"));
+  const button = document.querySelector(`.nav[data-view="${CSS.escape(view)}"]`);
+  if (button) button.classList.add("active");
+  if ($(view)) $(view).classList.add("active");
+}
 
 $("refreshBtn").addEventListener("click", refresh);
 $("startBtn").addEventListener("click", () => action("/api/model/start", "Model started."));
@@ -621,6 +698,7 @@ $("stopModelBtn").addEventListener("click", () => action("/api/model/stop", "Mod
 $("openClaudeBtn").addEventListener("click", () => action("/api/claude/open", "Opening Claude."));
 $("phoneTestBtn").addEventListener("click", () => action("/api/phone/test", "Message sent."));
 $("flintGithubBtn").addEventListener("click", () => action("/api/flint/github", "Opening Flint."));
+if ($("diagnosticsScanBtn")) $("diagnosticsScanBtn").addEventListener("click", runDiagnosticScan);
 $("copyChatBtn").addEventListener("click", copyFullChat);
 $("voiceReplyBtn").addEventListener("click", () => {
   state.voiceReplies = !state.voiceReplies;

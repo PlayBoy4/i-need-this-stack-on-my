@@ -1,4 +1,9 @@
-"""Mission runtime for turning FusionDesk commands into saved work records."""
+"""Mission runtime for turning FusionDesk commands into saved work records.
+
+Direct mission execution is intentionally blocked.
+All execution must enter through Executive Command Center and then flow through
+Seat Assignment → Model Router → Judge.
+"""
 
 from __future__ import annotations
 
@@ -9,10 +14,19 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .model_router import ModelRouter
+
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_MEMORY_DIR = ROOT / "flint" / "memory" / "missions"
 DEFAULT_SEATS_PATH = ROOT / "fusiondesk" / "registry" / "seats.json"
+DEFAULT_TRADING_KNOWLEDGE_PATHS = [
+    ROOT / "flint" / "memory" / "trading" / "strategy" / "campaign_strategy.md",
+    ROOT / "flint" / "memory" / "trading" / "strategy" / "orb_strategy.md",
+    ROOT / "flint" / "memory" / "trading" / "strategy" / "thesis_integrity.md",
+    ROOT / "flint" / "memory" / "trading" / "playbooks" / "premium_entries.md",
+    ROOT / "flint" / "memory" / "trading" / "playbooks" / "orb_execution.md",
+]
 
 
 def utc_now() -> str:
@@ -37,16 +51,19 @@ class MissionRuntime:
         seats_path: Path | str = DEFAULT_SEATS_PATH,
         seat_engine: Any | None = None,
         execution_engine: Any | None = None,
+        model_router: ModelRouter | None = None,
     ):
         self.memory_dir = Path(memory_dir)
         self.seats_path = Path(seats_path)
         self.seat_engine = seat_engine
         self.execution_engine = execution_engine
+        self.model_router = model_router or (ModelRouter(execution_engine=execution_engine) if execution_engine else None)
 
     @classmethod
     def load(cls) -> "MissionRuntime":
         seat_engine = None
         execution_engine = None
+        model_router = None
         try:
             from .seats import SeatAssignmentEngine
 
@@ -59,7 +76,11 @@ class MissionRuntime:
             execution_engine = ExecutionEngine.load()
         except Exception:
             execution_engine = None
-        return cls(seat_engine=seat_engine, execution_engine=execution_engine)
+        try:
+            model_router = ModelRouter(execution_engine=execution_engine) if execution_engine else None
+        except Exception:
+            model_router = None
+        return cls(seat_engine=seat_engine, execution_engine=execution_engine, model_router=model_router)
 
     def create_mission(self, user_goal: str) -> dict[str, Any]:
         goal = str(user_goal or "").strip()
@@ -97,6 +118,8 @@ class MissionRuntime:
         mission["mission_type"] = mission_type
         mission["workflow"] = workflow
         mission["tasks"] = tasks
+        if mission_type == "trading":
+            mission["knowledge_sources"] = [str(path.relative_to(ROOT)) for path in DEFAULT_TRADING_KNOWLEDGE_PATHS if path.exists()]
         mission["status"] = "decomposed"
         mission.setdefault("progress_events", []).append(self._event("decomposed", f"Generated {len(tasks)} mission tasks."))
         return tasks
@@ -155,7 +178,7 @@ class MissionRuntime:
             return self._fallback_seat_plan(mission, f"SeatAssignmentEngine failed: {exc}")
 
     def execute_mission(self, mission: dict[str, Any], seat_plan: dict[str, Any]) -> dict[str, Any]:
-        if not self.execution_engine:
+        if not self.model_router:
             answer = self._deterministic_final_answer(mission)
             return {
                 "ok": True,
@@ -165,16 +188,16 @@ class MissionRuntime:
                 "execution": {"connector": None, "model": None, "attempts": []},
             }
         try:
-            draft_execution = self.execution_engine.execute(
+            draft_execution = self.model_router.route(
                 task=mission["user_goal"],
-                plan=seat_plan,
+                seat_plan=seat_plan,
                 memory_context={"recap": self._mission_context(mission)},
             )
             judge_model = self._judge_model_for_mission(mission, seat_plan)
             judge_plan = self._judge_plan(mission, seat_plan, judge_model)
-            primary_judge_execution = self.execution_engine.execute(
+            primary_judge_execution = self.model_router.route(
                 task=f"Judge and finalize this mission: {mission['user_goal']}",
-                plan=judge_plan,
+                seat_plan=judge_plan,
                 memory_context={"recap": self._judge_context(mission, draft_execution)},
             )
             judge_execution = primary_judge_execution
@@ -190,9 +213,9 @@ class MissionRuntime:
                     judge_model,
                     include_primary=False,
                 )
-                judge_execution = self.execution_engine.execute(
+                judge_execution = self.model_router.route(
                     task=f"Judge fallback and finalize this mission: {mission['user_goal']}",
-                    plan=fallback_judge_plan,
+                    seat_plan=fallback_judge_plan,
                     memory_context={"recap": self._judge_context(mission, draft_execution)},
                 )
             draft_details = draft_execution.get("execution") or {}
@@ -267,6 +290,13 @@ class MissionRuntime:
         return str(path)
 
     def run_mission(self, user_goal: str) -> dict[str, Any]:
+        raise RuntimeError(
+            "Direct MissionRuntime.run_mission() execution is disabled. "
+            "Use ExecutiveCommandCenter.run_command() so execution always flows through "
+            "Executive Command Center → Seat Assignment → Model Router → Judge."
+        )
+
+    def run_mission_from_executive_command_center(self, user_goal: str) -> dict[str, Any]:
         mission = self.create_mission(user_goal)
         tasks = self.decompose_mission(mission)
         mission["assigned_seats"] = self.assign_tasks(tasks)
@@ -481,12 +511,30 @@ class MissionRuntime:
     def _mission_context(self, mission: dict[str, Any]) -> str:
         workflow = "\n".join(f"- {step.get('seat')}: {step.get('title')}" for step in mission.get("workflow", []))
         assigned = "\n".join(f"- {task_id}: {seat}" for task_id, seat in mission.get("assigned_seats", {}).items())
-        return (
+        parts = [
             f"Mission type: {mission.get('mission_type')}\n"
             f"Workflow:\n{workflow}\n"
             f"Assigned seats:\n{assigned}\n"
             "Return the completed mission result, not planning JSON."
-        )
+        ]
+        if mission.get("mission_type") == "trading":
+            trading_knowledge = self._trading_knowledge_context()
+            if trading_knowledge:
+                parts.append(trading_knowledge)
+        return "\n\n".join(parts)
+
+    def _trading_knowledge_context(self) -> str:
+        sections = []
+        for path in DEFAULT_TRADING_KNOWLEDGE_PATHS:
+            try:
+                text = path.read_text(encoding="utf-8").strip()
+            except Exception:
+                continue
+            if text:
+                sections.append(f"## {path.relative_to(ROOT)}\n{text}")
+        if not sections:
+            return ""
+        return "TradeMaster Knowledge Base:\n" + "\n\n".join(sections)
 
     def _judge_context(self, mission: dict[str, Any], draft_execution: dict[str, Any]) -> str:
         draft = draft_execution.get("answer") or draft_execution.get("message") or ""

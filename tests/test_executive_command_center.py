@@ -57,6 +57,16 @@ def test_executive_command_detects_trading_and_automation_approval(tmp_path):
     assert command["approvals_required"] is True
 
 
+def test_direct_mission_runtime_execution_is_blocked(tmp_path):
+    rt = runtime(tmp_path)
+
+    try:
+        rt.run_mission("Build a dashboard UI")
+        assert False, "Expected direct MissionRuntime execution to be blocked"
+    except RuntimeError as exc:
+        assert "ExecutiveCommandCenter.run_command()" in str(exc)
+
+
 def test_executive_dashboard_snapshot_uses_real_counts(tmp_path):
     center = command_center(tmp_path)
     center.run_command("Build a dashboard UI")

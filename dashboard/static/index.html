@@ -29,6 +29,7 @@
           <button class="nav" data-view="seats">Seats</button>
           <button class="nav" data-view="brain">Brain</button>
           <button class="nav" data-view="phone">Phone</button>
+          <button class="nav" data-view="settings">Settings</button>
           <button class="nav" data-view="logs">Logs</button>
         </nav>
         <div class="side-status">
@@ -57,6 +58,7 @@
             <button id="startBtn" class="primary">Start Model</button>
           </div>
         </header>
+        <div id="bugreadyAlert" class="bugready-alert hidden"></div>
 
         <section id="executive" class="view active">
           <div class="grid">
@@ -405,6 +407,25 @@
               <code>TELEGRAM_BOT_ENABLED=true
 TELEGRAM_BOT_TOKEN=your_bot_token
 TELEGRAM_ALLOWED_CHAT_ID=your_chat_id</code>
+            </article>
+          </div>
+        </section>
+
+        <section id="settings" class="view">
+          <div class="grid">
+            <article class="panel wide-panel">
+              <p class="eyebrow">BugReady Agent v1</p>
+              <h2>Diagnostics</h2>
+              <p class="muted">BugReady stays quiet while FusionDesk is healthy. Active incidents appear here with recovery state and validation details.</p>
+              <div class="button-row">
+                <button id="diagnosticsScanBtn" class="primary" type="button">Run Diagnostic Scan</button>
+              </div>
+            </article>
+            <article class="panel wide-panel">
+              <h2>Active Incidents</h2>
+              <div id="diagnosticsIncidents" class="health-table">
+                <p class="muted">No diagnostics loaded.</p>
+              </div>
             </article>
           </div>
         </section>

@@ -140,7 +140,7 @@ class ExecutiveCommandCenter:
         return decision
 
     def delegate(self, command: dict[str, Any], decision: dict[str, Any]) -> dict[str, Any]:
-        mission = self.mission_runtime.run_mission(command["user_goal"])
+        mission = self.mission_runtime.run_mission_from_executive_command_center(command["user_goal"])
         command["mission"] = mission
         command["approvals_required"] = bool(mission.get("approvals_required"))
         delegated = {

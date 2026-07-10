@@ -4,6 +4,11 @@ Date:
 
 Ticker:
 
+Strategy:
+- [ ] Campaign Strategy
+- [ ] ORB Strategy
+- [ ] Other:
+
 Direction:
 
 Entry:
