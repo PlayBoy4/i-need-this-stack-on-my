@@ -164,14 +164,90 @@ class RealityContextCollector:
             context["collector_failures"].append({"collector": key, "error_type": exc.__class__.__name__, "error": str(exc)})
 
     def _collect_repository(self) -> dict[str, Any]:
+        status_short = self._git_value(["status", "--short"])
+        status_entries = _parse_git_status_short(status_short if isinstance(status_short, str) else "")
+        exclusion_classification = self._classify_repository_changes(status_entries)
         return {
             "repo_root": self._git_value(["rev-parse", "--show-toplevel"]),
             "origin": self._git_value(["remote", "get-url", "origin"]),
             "remotes": self._git_value(["remote", "-v"]),
             "branch": self._git_value(["branch", "--show-current"]),
             "head": self._git_value(["rev-parse", "HEAD"]),
-            "status_short": self._git_value(["status", "--short"]),
+            "status_short": status_short,
+            "status_entries": status_entries,
+            **exclusion_classification,
         }
+
+    def _classify_repository_changes(self, status_entries: list[dict[str, Any]]) -> dict[str, Any]:
+        config = self._load_approved_exclusions()
+        approved: list[dict[str, Any]] = []
+        exclusion_errors: list[dict[str, Any]] = list(config["errors"])
+        valid_exclusions = config["valid_exclusions"]
+        approved_paths = set()
+
+        for entry in status_entries:
+            matched = None
+            for exclusion in valid_exclusions:
+                if _path_matches_exclusion(entry["path"], exclusion["path"]):
+                    matched = exclusion
+                    break
+            if matched is None:
+                continue
+            approved_paths.add(entry["path"])
+            approved.append(
+                {
+                    **entry,
+                    "classification": "approved_exclusion",
+                    "exclusion_reason": matched["reason"],
+                    "exclusion_source": matched["source"],
+                    "evidence": {
+                        "path_exists": True,
+                        "repository_relative_path": True,
+                        "git_status_matches_path": True,
+                    },
+                }
+            )
+
+        unapproved = [{**entry, "classification": "unapproved_change"} for entry in status_entries if entry["path"] not in approved_paths]
+        return {
+            "approved_exclusions": approved,
+            "relevant_changes": unapproved,
+            "unapproved_changes": unapproved,
+            "exclusion_errors": exclusion_errors,
+            "exclusion_source": str(self.root / "fusiondesk" / "registry" / "approved_exclusions.json"),
+            "exclusion_reason": "Approved exclusions are visible in diagnostics but do not count as FusionDesk blockers.",
+        }
+
+    def _load_approved_exclusions(self) -> dict[str, Any]:
+        source = self.root / "fusiondesk" / "registry" / "approved_exclusions.json"
+        if not source.exists():
+            return {"valid_exclusions": [], "errors": [{"source": str(source), "error_type": "missing", "error": "No approved exclusions file found."}]}
+        try:
+            data = json.loads(source.read_text(encoding="utf-8"))
+        except json.JSONDecodeError as exc:
+            return {"valid_exclusions": [], "errors": [{"source": str(source), "error_type": "malformed", "error": str(exc)}]}
+        if not isinstance(data, dict) or not isinstance(data.get("approved_exclusions"), list):
+            return {
+                "valid_exclusions": [],
+                "errors": [{"source": str(source), "error_type": "malformed", "error": "approved_exclusions must be a list."}],
+            }
+        valid = []
+        errors = []
+        for index, item in enumerate(data["approved_exclusions"]):
+            if not isinstance(item, dict):
+                errors.append({"source": str(source), "index": index, "error_type": "malformed", "error": "Exclusion entry must be an object."})
+                continue
+            raw_path = str(item.get("path") or "")
+            reason = str(item.get("reason") or "")
+            validation = _validate_repo_relative_path(self.root, raw_path)
+            if not validation["ok"]:
+                errors.append({"source": str(source), "index": index, "path": raw_path, **validation})
+                continue
+            if not reason:
+                errors.append({"source": str(source), "index": index, "path": raw_path, "error_type": "malformed", "error": "Exclusion reason is required."})
+                continue
+            valid.append({"path": raw_path, "reason": reason, "source": str(source)})
+        return {"valid_exclusions": valid, "errors": errors}
 
     def _collect_runtime_components(self, mission_runtime: Any | None, command_center: Any | None) -> dict[str, Any]:
         runtime = mission_runtime or getattr(command_center, "mission_runtime", None)
@@ -299,6 +375,48 @@ def _component_state(component: Any | None) -> dict[str, Any]:
     if component is None:
         return {"status": "missing", "class": None}
     return {"status": "available", "class": component.__class__.__name__}
+
+
+def _parse_git_status_short(status_short: str) -> list[dict[str, Any]]:
+    entries = []
+    for line in str(status_short or "").splitlines():
+        if not line.strip():
+            continue
+        if len(line) >= 3 and line[2] == " ":
+            status = line[:2]
+            path = line[3:]
+        elif len(line) >= 2 and line[1] == " ":
+            status = line[:1].ljust(2)
+            path = line[2:]
+        else:
+            status = line[:2] if len(line) >= 2 else line.strip()
+            path = line[3:] if len(line) > 3 else ""
+        if " -> " in path:
+            path = path.rsplit(" -> ", 1)[-1]
+        entries.append({"raw": line, "status": status, "path": path.strip()})
+    return entries
+
+
+def _path_matches_exclusion(path: str, exclusion_path: str) -> bool:
+    return path == exclusion_path or path.startswith(exclusion_path.rstrip("/") + "/")
+
+
+def _validate_repo_relative_path(root: Path, raw_path: str) -> dict[str, Any]:
+    if not raw_path:
+        return {"ok": False, "error_type": "malformed", "error": "Exclusion path is required."}
+    candidate = Path(raw_path)
+    if candidate.is_absolute():
+        return {"ok": False, "error_type": "path_escape", "error": "Exclusion path must be repository-relative."}
+    if any(part == ".." for part in candidate.parts):
+        return {"ok": False, "error_type": "path_escape", "error": "Exclusion path must not escape the repository."}
+    resolved = (root / candidate).resolve()
+    try:
+        resolved.relative_to(root)
+    except ValueError:
+        return {"ok": False, "error_type": "path_escape", "error": "Resolved exclusion path escapes the repository."}
+    if not resolved.exists():
+        return {"ok": False, "error_type": "missing_path", "error": "Exclusion path does not exist."}
+    return {"ok": True}
 
 
 def _redact_remote_credentials(value: str) -> str:

@@ -1185,7 +1185,9 @@ class MissionRuntime:
         validation_state = context.get("validation_state") if isinstance(context.get("validation_state"), dict) else {}
         collector_failures = list(context.get("collector_failures") or [])
         status_short = str(repository.get("status_short") or "")
-        affected_files = self._self_improvement_affected_files(status_short)
+        relevant_changes = list(repository.get("relevant_changes") or [])
+        relevant_status_short = "\n".join(str(entry.get("raw") or "") for entry in relevant_changes if isinstance(entry, dict))
+        affected_files = self._self_improvement_affected_files(relevant_status_short)
         if collector_failures:
             blocker = "Reality Context collection failed, so FusionDesk cannot safely generate an evidence-grounded repair ticket."
             proposed_repair = "Fix the failing Reality Context collector before approving any self-improvement repair."
@@ -1195,9 +1197,9 @@ class MissionRuntime:
             proposed_repair = "Review and approve the RuntimeDispatcher, RealityContext, Executive routing, and tests as one intentional Stage Gate 3 preparation change; do not perform automatic repair."
             confidence = 0.86
         else:
-            blocker = "No repository blocker is evident from Reality Context; validation state is still not persisted as last-known evidence."
-            proposed_repair = "Persist last-known test and registry validation results so future self-improvement missions can separate current validation facts from unknowns."
-            confidence = 0.72
+            blocker = "No unapproved repository blocker is evident from Reality Context."
+            proposed_repair = "Keep approved exclusions visible in diagnostics and continue selecting repair tickets from unapproved relevant changes only."
+            confidence = 0.78
         ticket = {
             "mission_id": mission.get("id"),
             "current_stage": "STOP_AFTER_TICKET_GENERATION",
@@ -1207,6 +1209,10 @@ class MissionRuntime:
                 "runtime_components": runtime_components,
                 "execution_graph": execution_graph,
                 "validation_state": validation_state,
+                "approved_exclusions": repository.get("approved_exclusions", []),
+                "relevant_changes": repository.get("relevant_changes", []),
+                "unapproved_changes": repository.get("unapproved_changes", []),
+                "exclusion_errors": repository.get("exclusion_errors", []),
                 "collector_failures": collector_failures,
                 "approval_required": True,
                 "automatic_repair": False,
@@ -1228,6 +1234,10 @@ class MissionRuntime:
                 "branch": repository.get("branch"),
                 "head": repository.get("head"),
                 "git_status_summary": status_short,
+                "approved_exclusions": repository.get("approved_exclusions", []),
+                "relevant_changes": repository.get("relevant_changes", []),
+                "unapproved_changes": repository.get("unapproved_changes", []),
+                "exclusion_errors": repository.get("exclusion_errors", []),
                 "runtime_dispatcher": runtime_components.get("runtime_dispatcher"),
                 "mission_runtime": runtime_components.get("mission_runtime"),
                 "executive_command_center": runtime_components.get("executive_command_center"),
@@ -1244,7 +1254,7 @@ class MissionRuntime:
                 "registry_validation": (validation_state.get("registry_validation") or {}).get(
                     "reason", "No persisted registry validation evidence in Reality Context."
                 ),
-                "phone_changes_intent": "Reality Context can report git status, but cannot infer whether phone/claude-screen-to-phone changes are intentional.",
+                "unapproved_phone_changes": "Unknown only if phone/claude-screen-to-phone appears outside approved_exclusions.",
             },
         }
         return json.dumps(ticket, indent=2, sort_keys=True)

@@ -1,0 +1,8 @@
+{
+  "approved_exclusions": [
+    {
+      "path": "phone/claude-screen-to-phone",
+      "reason": "External phone bridge submodule is intentionally excluded from FusionDesk core development and checkpoint health."
+    }
+  ]
+}

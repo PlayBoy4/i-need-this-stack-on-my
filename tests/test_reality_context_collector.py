@@ -27,6 +27,16 @@ class FakeCollector:
                 "branch": "main",
                 "head": "abc123",
                 "status_short": "?? fusiondesk/core/runtime_dispatcher.py\n?? fusiondesk/core/reality_context.py",
+                "relevant_changes": [
+                    {"raw": "?? fusiondesk/core/runtime_dispatcher.py", "status": "??", "path": "fusiondesk/core/runtime_dispatcher.py"},
+                    {"raw": "?? fusiondesk/core/reality_context.py", "status": "??", "path": "fusiondesk/core/reality_context.py"},
+                ],
+                "approved_exclusions": [],
+                "unapproved_changes": [
+                    {"raw": "?? fusiondesk/core/runtime_dispatcher.py", "status": "??", "path": "fusiondesk/core/runtime_dispatcher.py"},
+                    {"raw": "?? fusiondesk/core/reality_context.py", "status": "??", "path": "fusiondesk/core/reality_context.py"},
+                ],
+                "exclusion_errors": [],
             },
             "runtime_components": {
                 "executive_command_center": {"status": "available", "class": "ExecutiveCommandCenter"},
