@@ -2,7 +2,8 @@ import json
 from pathlib import Path
 
 from dashboard.server import mission_response
-from fusiondesk.core import MissionRuntime
+from fusiondesk.core import MissionRuntime, RuntimeDispatcher
+from fusiondesk.core.model_router import ModelRouter
 
 
 def runtime(tmp_path) -> MissionRuntime:
@@ -13,7 +14,27 @@ def runtime(tmp_path) -> MissionRuntime:
         "builder": {"model_key": "gpt-builder"},
         "judge": {"model_key": "claude-judge"},
     }))
-    return MissionRuntime(memory_dir=tmp_path / "missions", seats_path=seats_path)
+    return MissionRuntime(memory_dir=tmp_path / "missions", seats_path=seats_path, execution_engine=FakeExecutionEngine())
+
+
+def runtime_with_dispatcher(tmp_path) -> MissionRuntime:
+    seats_path = tmp_path / "seats.json"
+    seats_path.write_text(json.dumps({
+        "planner": {"model_key": "claude-sonnet"},
+        "researcher": {"model_key": "gemini-flash"},
+        "builder": {"model_key": "gpt-builder"},
+        "judge": {"model_key": "claude-judge"},
+    }))
+    execution_engine = FakeExecutionEngine()
+    model_router = ModelRouter(execution_engine=execution_engine)
+    dispatcher = RuntimeDispatcher(root=tmp_path, model_router=model_router)
+    return MissionRuntime(
+        memory_dir=tmp_path / "missions",
+        seats_path=seats_path,
+        execution_engine=execution_engine,
+        model_router=model_router,
+        runtime_dispatcher=dispatcher,
+    )
 
 
 class FakeSeatEngine:
@@ -128,7 +149,33 @@ def test_task_decomposition_routes_mission_work(tmp_path):
     assert "builder" in seats
     assert "TradeMaster" in seats
     assert "Automation Lab" in seats
-    assert seats[-1] == "judge"
+
+
+def test_trademaster_review_payload_executes_through_runtime_dispatcher(tmp_path):
+    engine = runtime_with_dispatcher(tmp_path)
+    payload = {
+        "ticker": "IWM",
+        "direction": "Bullish",
+        "entry": "0.24",
+        "exit": "0.40",
+        "thesis": "Premium reload second retest",
+        "notes": "Exited too early.",
+    }
+
+    mission = engine.run_mission_from_executive_command_center(f"TradeMaster review payload: {json.dumps(payload, sort_keys=True)}")
+    proof = mission["proof"]
+    review_path = Path(proof["output_file_path"])
+
+    assert mission["status"] == "complete"
+    assert mission["mission_type"] == "trading"
+    assert proof["runtime_dispatcher_used"] == "RuntimeDispatcher"
+    assert proof["read_back_verified"] is True
+    assert review_path.exists()
+    assert review_path.read_text().startswith("# Trade Review Memory")
+    assert "Ticker: IWM" in review_path.read_text()
+    assert (tmp_path / "flint" / "memory" / "trading" / "stats.md").exists()
+    assert (tmp_path / "flint" / "memory" / "trading" / "lessons" / "premium_reload_lessons.md").exists()
+    assert any(step["step_type"] == "file_create" for step in mission["execution"]["runtime_steps"])
 
 
 def test_seat_assignment_uses_existing_seat_registry(tmp_path):
@@ -176,7 +223,8 @@ def test_mission_engine_calls_seat_assignment_and_execution(tmp_path):
     assert mission["mission_type"] == "business_development"
     assert mission["seat_plan"]["selected_skill"] == "business.offer_creation"
     assert mission["connectors"] == ["openrouter", "local_filesystem"]
-    assert mission["final_answer"] == "judge answer from anthropic/claude-fable-5"
+    assert "FusionDesk mission proof" in mission["final_answer"]
+    assert mission["proof"]["final_status"] == "complete"
     assert seat_engine.calls[0]["task"] == "Build a landing page for my daycare"
     assert len(execution_engine.calls) == 2
     assert execution_engine.calls[0]["task"] == "Build a landing page for my daycare"
@@ -201,6 +249,8 @@ def test_mission_engine_calls_seat_assignment_and_execution(tmp_path):
     assert mission["execution"]["judge_model_used"] == "anthropic/claude-fable-5"
     assert mission["execution"]["judge_enabled"] is True
     assert mission["execution"]["judge_fallback_used"] is False
+    assert mission["proof"]["judge_model_used"] == "anthropic/claude-fable-5"
+    assert mission["proof"]["memory_recall_found"] is True
     assert any("judge answer from anthropic/claude-fable-5" in task["output"] for task in mission["tasks"] if task["seat"] == "judge")
     assert Path(mission["memory_path"]).exists()
 
@@ -216,7 +266,8 @@ def test_mission_judge_falls_back_if_fable_fails(tmp_path):
     mission = engine.run_mission_from_executive_command_center("Build a landing page for my daycare")
 
     assert mission["status"] == "complete"
-    assert mission["final_answer"] == "judge answer from openai/gpt-4o"
+    assert "FusionDesk mission proof" in mission["final_answer"]
+    assert mission["proof"]["judge_model_used"] == "openai/gpt-4o"
     assert mission["execution"]["draft_model_used"] == "openai/gpt-4o-mini"
     assert mission["execution"]["judge_model_used"] == "openai/gpt-4o"
     assert mission["execution"]["judge_enabled"] is True
@@ -240,7 +291,8 @@ def test_mission_judge_falls_back_on_soft_refusal(tmp_path):
     assert execution_engine.calls[1]["plan"]["preferred_models"][0] == "claude-fable-5"
     assert execution_engine.calls[2]["plan"]["preferred_models"][0] == "gpt-4.1"
     assert "claude-fable-5" not in execution_engine.calls[2]["plan"]["preferred_models"]
-    assert mission["final_answer"] == "judge answer from openai/gpt-4o"
+    assert "FusionDesk mission proof" in mission["final_answer"]
+    assert mission["proof"]["judge_model_used"] == "openai/gpt-4o"
     assert mission["execution"]["draft_model_used"] == "openai/gpt-4o-mini"
     assert mission["execution"]["judge_model_used"] == "openai/gpt-4o"
     assert mission["execution"]["judge_enabled"] is True
@@ -264,7 +316,9 @@ def test_mission_engine_marks_execution_failure_needs_review(tmp_path):
     mission = engine.run_mission_from_executive_command_center("Build a landing page for my daycare")
 
     assert mission["status"] == "needs_review"
-    assert mission["final_answer"] == "OpenRouter unavailable"
+    assert "FusionDesk mission proof" in mission["final_answer"]
+    assert mission["proof"]["final_status"] == "needs_review"
+    assert mission["proof"]["failed_steps"]
     assert Path(mission["memory_path"]).exists()
 
 

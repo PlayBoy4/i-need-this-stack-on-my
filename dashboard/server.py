@@ -28,19 +28,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from fusiondesk.core import BugReadyAgent, ExecutiveCommandCenter, ExecutionEngine, MissionRuntime, SeatAssignmentEngine
-from fusiondesk.core.model_router import ModelRouter
+from fusiondesk.core import BugReadyAgent, ExecutiveCommandCenter, MissionRuntime, RealityContextCollector, SeatAssignmentEngine
 from fusiondesk.core.execution import (
-    OpenRouterConnector,
-    estimate_message_tokens,
-    estimate_tokens,
-    mark_model_attempt,
-    mark_model_fail,
-    mark_model_success,
     model_registry_for_api,
     model_status,
-    record_model_result,
-    reset_model_status,
 )
 
 STATIC = ROOT / "dashboard" / "static"
@@ -191,7 +182,6 @@ class SessionStore:
 
 SESSION_STORE = SessionStore(SESSION_STORE_PATH)
 MISSION_RUNTIME = MissionRuntime.load()
-MODEL_ROUTER = ModelRouter.load()
 EXECUTIVE_COMMAND_CENTER = ExecutiveCommandCenter(mission_runtime=MISSION_RUNTIME)
 BUGREADY_AGENT = BugReadyAgent(INCIDENT_STORE_PATH)
 TELEGRAM_SERVICE = None
@@ -437,7 +427,7 @@ def backend_health() -> dict:
         "fusiondesk": "ready",
         "localQwen": local.get("status", "offline"),
         "agentCliEnabled": FUSIONDESK_AGENT_CLI_ENABLED,
-        "routes": ["fusiondesk", "trademaster", "claude_code", "codex", "local_qwen"],
+        "routes": ["fusiondesk", "trademaster", "local_qwen"],
         "telegram": telegram,
     }
 
@@ -494,6 +484,11 @@ def model_registry_runtime_status() -> dict:
 
 def runtime_reality_audit() -> dict:
     model_runtime = model_registry_runtime_status()
+    reality_context = RealityContextCollector(root=ROOT).collect(
+        mission_runtime=MISSION_RUNTIME,
+        command_center=EXECUTIVE_COMMAND_CENTER,
+        system_health=system_health(),
+    )
     components = [
         {
             "component": "Executive Command",
@@ -505,23 +500,23 @@ def runtime_reality_audit() -> dict:
         {
             "component": "Missions",
             "status": "Real",
-            "real": "Creates mission records, assigns seats, calls ExecutionEngine, runs judge arbitration, and writes Flint mission JSON.",
+            "real": "Creates mission records, assigns seats, dispatches runtime steps through RuntimeDispatcher, runs judge arbitration, and writes/recalls Flint mission JSON.",
             "not_connected": "Tasks are generated records around model calls; no durable multi-process worker queue yet.",
             "files": ["fusiondesk/core/mission_runtime.py", "flint/memory/missions"],
         },
         {
             "component": "TradeMaster",
             "status": "Partial",
-            "real": "Trade review runner writes review markdown, updates stats, and stores lessons.",
+            "real": "Trade review route enters Executive Command Center, MissionRuntime, RuntimeDispatcher filesystem steps, Judge arbitration, and Flint mission memory.",
             "not_connected": "Review grades and lesson extraction are deterministic template logic; Polygon/live market data is not wired into the runner.",
-            "files": ["fusiondesk/memory/trade_review_executor.py", "flint/memory/trading"],
+            "files": ["dashboard/server.py", "fusiondesk/core/mission_runtime.py", "flint/memory/trading"],
         },
         {
             "component": "Chat",
             "status": "Real",
-            "real": "FusionDesk commands bypass local Qwen and execute through SeatAssignmentEngine + OpenRouter ExecutionEngine.",
+            "real": "FusionDesk commands bypass local Qwen and execute through Executive Command Center, MissionRuntime, RuntimeDispatcher, and OpenRouter behind the model router.",
             "not_connected": "Plain local chat depends on optional MLX/Qwen and is disabled by default.",
-            "files": ["dashboard/server.py", "dashboard/static/app.js", "fusiondesk/core/execution.py"],
+            "files": ["dashboard/server.py", "dashboard/static/app.js", "fusiondesk/core/mission_runtime.py", "fusiondesk/core/runtime_dispatcher.py"],
         },
         {
             "component": "Seats",
@@ -563,8 +558,46 @@ def runtime_reality_audit() -> dict:
         "ok": True,
         "summary": "FusionDesk has real OpenRouter execution, mission persistence, seat assignment, chat routing, and deterministic TradeMaster file output. Several dashboard labels previously implied live agents/connectors that are registry-only or reference-only.",
         "models": model_runtime,
+        "reality_context": reality_context,
         "components": components,
         "smoke_endpoint": "/api/reality/smoke",
+    }
+
+
+def reality_smoke_check() -> dict:
+    runtime = MISSION_RUNTIME
+    dispatcher = getattr(runtime, "runtime_dispatcher", None)
+    model_router = getattr(runtime, "model_router", None)
+    execution_engine = getattr(runtime, "execution_engine", None)
+    memory_dir = Path(getattr(runtime, "memory_dir", ROOT / "flint" / "memory" / "missions"))
+    registry = model_registry_for_api()
+    checks = {
+        "executive_command_center": EXECUTIVE_COMMAND_CENTER.__class__.__name__ == "ExecutiveCommandCenter",
+        "mission_runtime": runtime.__class__.__name__ == "MissionRuntime",
+        "runtime_dispatcher": dispatcher is not None and dispatcher.__class__.__name__ == "RuntimeDispatcher",
+        "model_router": model_router is not None,
+        "execution_engine": execution_engine is not None,
+        "memory_path_exists": memory_dir.exists(),
+        "model_registry_loaded": bool(registry.get("models")),
+    }
+    return {
+        "ok": all(checks.values()),
+        "endpoint": "/api/reality/smoke",
+        "type": "read_only_runtime_smoke",
+        "checks": checks,
+        "runtime": {
+            "command_center": EXECUTIVE_COMMAND_CENTER.__class__.__name__,
+            "mission_runtime": runtime.__class__.__name__,
+            "runtime_dispatcher": dispatcher.__class__.__name__ if dispatcher else None,
+            "model_router": model_router.__class__.__name__ if model_router else None,
+            "execution_engine": execution_engine.__class__.__name__ if execution_engine else None,
+            "memory_path": str(memory_dir),
+            "judge_model": runtime._model_key_for_seat("judge"),
+        },
+        "models": {
+            "fallback_chain": registry.get("fallback_chain", []),
+            "count": len(registry.get("models", [])),
+        },
     }
 
 
@@ -799,29 +832,39 @@ def trademaster_status() -> dict:
         "lessons": read_text_file(TRADEMASTER_LESSONS, "# TradeMaster Lessons\n\nNo lessons generated yet."),
         "reviewCount": len(reviews),
         "recentReviews": recent_reviews,
-        "runner": "fusiondesk.memory.trade_review_executor.review_trade",
+        "runner": "ExecutiveCommandCenter.run_command -> MissionRuntime -> RuntimeDispatcher",
     }
 
 
-def run_trademaster_review(payload: dict) -> dict:
-    memory_dir = ROOT / "fusiondesk" / "memory"
-    if str(memory_dir) not in sys.path:
-        sys.path.insert(0, str(memory_dir))
+def run_trademaster_review(payload: dict, command_center: ExecutiveCommandCenter | None = None) -> dict:
+    review_payload = {
+        "ticker": str(payload.get("ticker") or "IWM").strip(),
+        "direction": str(payload.get("direction") or "Bullish").strip(),
+        "entry": str(payload.get("entry") or "").strip(),
+        "exit": str(payload.get("exit") or "").strip(),
+        "thesis": str(payload.get("thesis") or "").strip(),
+        "notes": str(payload.get("notes") or "").strip(),
+    }
+    user_goal = f"TradeMaster review payload: {json.dumps(review_payload, sort_keys=True)}"
     try:
-        from trade_review_executor import review_trade
-
-        saved = review_trade(
-            ticker=str(payload.get("ticker") or "IWM").strip(),
-            direction=str(payload.get("direction") or "Bullish").strip(),
-            entry=str(payload.get("entry") or "").strip(),
-            exit=str(payload.get("exit") or "").strip(),
-            thesis=str(payload.get("thesis") or "").strip(),
-            notes=str(payload.get("notes") or "").strip(),
-        )
+        command = (command_center or EXECUTIVE_COMMAND_CENTER).run_command(user_goal)
     except Exception as exc:
         trace("trademaster.review.error", error=str(exc), traceback=traceback.format_exc())
         return {"ok": False, "message": f"Trade review failed: {exc}"}
-    return {"ok": True, "message": f"Trade review saved: {saved}", "saved": str(saved), "trademaster": trademaster_status()}
+
+    mission = command.get("mission") or {}
+    proof = mission.get("proof") or {}
+    saved = proof.get("output_file_path")
+    ok = command.get("status") == "complete" and bool(saved)
+    message = f"Trade review saved: {saved}" if ok else (mission.get("final_answer") or command.get("report") or "Trade review failed.")
+    return {
+        "ok": ok,
+        "message": message,
+        "saved": str(saved) if saved else None,
+        "trademaster": trademaster_status(),
+        "command": command,
+        "mission": mission,
+    }
 
 
 def mission_response(
@@ -948,14 +991,14 @@ def route_remote_command(prompt: str, history: list[dict] | None = None) -> dict
         return {"ok": True, "message": json.dumps(backend_health(), indent=2), "route": "health", "health": backend_health()}
     if lowered.startswith("/claude ") or lowered.startswith("claude code ") or lowered.startswith("claude:"):
         task = _strip_command_prefix(text, ("/claude", "claude code", "claude:"))
-        return run_claude_code_command(task)
+        return executive_command_chat(task, history=history or [])
     if lowered.startswith("/codex ") or lowered.startswith("codex:") or lowered.startswith("codex "):
         task = _strip_command_prefix(text, ("/codex", "codex:", "codex"))
-        return run_codex_command(task)
+        return executive_command_chat(task, history=history or [])
     if lowered.startswith("/trademaster ") or "trademaster" in lowered:
         task = _strip_command_prefix(text, ("/trademaster",))
-        return fusiondesk_chat(f"Use FusionDesk {task}", history=history or [])
-    return route_chat(text, history or [])
+        return executive_command_chat(f"Use FusionDesk {task}", history=history or [])
+    return executive_command_chat(text, history or [])
 
 
 def start_model() -> dict:
@@ -1242,20 +1285,14 @@ def chat_route(prompt: str) -> str:
 
 def route_chat(prompt: str, history: list[dict]) -> dict:
     route = chat_route(prompt)
-    if route == "fusiondesk_assign":
-        trace("router.route", route_selected="fusiondesk_assign", skipped_local_model=True)
-        return fusiondesk_chat(prompt, history=history)
-    if route == "fusiondesk_default":
-        trace("router.route", route_selected="fusiondesk_default", skipped_local_model=True)
-        return fusiondesk_chat(prompt, history=history)
+    if route in {"fusiondesk_assign", "fusiondesk_default", "qwen"}:
+        trace("router.route", route_selected="executive_command_center", skipped_local_model=True)
+        return executive_command_chat(prompt, history=history)
     if route == "disabled":
-        trace("router.route", route_selected="disabled", skipped_local_model=True)
-        return local_chat_disabled_response()
-    if not LOCAL_CHAT_ENABLED:
-        trace("router.route", route_selected="disabled", skipped_local_model=True, reason="local_chat_disabled")
-        return local_chat_disabled_response()
-    trace("router.route", route_selected="qwen", skipped_local_model=False)
-    return chat(prompt, history)
+        trace("router.route", route_selected="executive_command_center", skipped_local_model=True, reason="normal_command")
+        return executive_command_chat(prompt, history=history)
+    trace("router.route", route_selected="executive_command_center", skipped_local_model=True)
+    return executive_command_chat(prompt, history=history)
 
 
 def fusiondesk_task_from_prompt(prompt: str) -> str:
@@ -1266,49 +1303,31 @@ def fusiondesk_task_from_prompt(prompt: str) -> str:
     return task
 
 
-def fusiondesk_chat(prompt: str, history: list[dict] | None = None) -> dict:
-    trace("fusiondesk_chat.enter", prompt=prompt)
+def executive_command_chat(prompt: str, history: list[dict] | None = None) -> dict:
+    trace("executive_command_chat.enter", prompt=prompt)
     task = fusiondesk_task_from_prompt(prompt)
-
-    payload = {"task": task}
-    trace("fusiondesk_chat.router", task=task)
-    trace("fusiondesk_chat.seat_assignment.start")
-    result = seat_assignment(payload)
-    trace(
-        "fusiondesk_chat.seat_assignment.returned",
-        ok=result.get("ok"),
-        selected_skill=result.get("selected_skill"),
-        mode=result.get("mode"),
-        connectors=result.get("connectors"),
-    )
-    if not result.get("ok"):
-        trace("fusiondesk_chat.return", ok=False, message=result.get("message"))
-        return result
-
-    memory_context = build_fusiondesk_memory_context((history or []) + [{"role": "user", "content": prompt}], result)
-    trace("fusiondesk_chat.skill_detection", selected_skill=result.get("selected_skill"))
-    trace("fusiondesk_chat.execution.start", connector="openrouter")
-    execution = MODEL_ROUTER.route(task=task, seat_plan=result, memory_context=memory_context)
-    trace(
-        "fusiondesk_chat.execution.returned",
-        ok=execution.get("ok"),
-        connector=(execution.get("execution") or {}).get("connector"),
-        model=(execution.get("execution") or {}).get("model"),
-        fallback_used=(execution.get("execution") or {}).get("fallback_used"),
-    )
+    result = executive_command_response({"user_goal": task})
+    command = result.get("command") or {}
+    mission = command.get("mission") or {}
+    message = mission.get("final_answer") or command.get("report") or result.get("message") or ""
+    execution = mission.get("execution") or {}
     response = {
-        "ok": execution.get("ok", False),
-        "message": execution.get("message", ""),
-        "fusiondesk": result,
-        "execution": execution.get("execution", {}),
-        "memory_context": memory_context,
-        "route": "fusiondesk",
-        "router_status": "FusionDesk",
-        "seat_engine_status": "Executed" if execution.get("ok") else "Execution Error",
+        "ok": bool(result.get("ok")) and command.get("status") == "complete",
+        "message": message,
+        "command": command,
+        "mission": mission,
+        "execution": execution,
+        "route": "executive_command_center",
+        "router_status": "Executive Command Center",
+        "seat_engine_status": "Executed" if mission.get("seat_plan") else "Unavailable",
         "local_model_status": "Bypassed",
     }
-    trace("fusiondesk_chat.answer_returned", bytes=len(response["message"]))
+    trace("executive_command_chat.return", ok=response["ok"], mission_id=mission.get("id"))
     return response
+
+
+def fusiondesk_chat(prompt: str, history: list[dict] | None = None) -> dict:
+    return executive_command_chat(prompt, history=history)
 
 
 def seat_assignment(payload: dict) -> dict:
@@ -1403,161 +1422,6 @@ def status() -> dict:
     }
 
 
-def model_generate_response(payload: dict) -> dict:
-    model = str(payload.get("model") or "").strip()
-    prompt = str(payload.get("prompt") or "").strip()
-    if not model or not prompt:
-        return {
-            "ok": False,
-            "model": model,
-            "text": "",
-            "error": "Both model and prompt are required.",
-            "raw": None,
-            "status": "bad_request",
-        }
-
-    started = time.perf_counter()
-    messages = [{"role": "user", "content": prompt}]
-    input_tokens = estimate_message_tokens(messages)
-    reset_model_status()
-    mark_model_attempt(model)
-    try:
-        text = OpenRouterConnector().generate(
-            model=model,
-            messages=messages,
-            timeout=60,
-        )
-        latency_ms = round((time.perf_counter() - started) * 1000)
-        output_tokens = estimate_tokens(text)
-        record_model_result(
-            model=model,
-            ok=True,
-            latency_ms=latency_ms,
-            input_tokens=input_tokens,
-            output_tokens=output_tokens,
-        )
-        mark_model_success(model)
-        return {
-            "ok": True,
-            "model": model,
-            "text": text,
-            "error": "",
-            "raw": {"text": text},
-            "status": "ok",
-            "latency_ms": latency_ms,
-        }
-    except Exception as exc:
-        latency_ms = round((time.perf_counter() - started) * 1000)
-        record_model_result(
-            model=model,
-            ok=False,
-            latency_ms=latency_ms,
-            input_tokens=input_tokens,
-            output_tokens=0,
-            error=str(exc),
-        )
-        mark_model_fail(model, exc)
-        return {
-            "ok": False,
-            "model": model,
-            "text": "",
-            "error": str(exc),
-            "raw": str(exc),
-            "status": getattr(exc, "code", None) or "error",
-            "latency_ms": latency_ms,
-        }
-
-
-def run_reality_smoke(payload: dict, execution_engine: ExecutionEngine | None = None, output_dir: Path | None = None) -> dict:
-    task = str(payload.get("task") or payload.get("prompt") or "").strip()
-    if not task:
-        return {"ok": False, "message": "task is required.", "status": "bad_request"}
-    if not os.environ.get("OPENROUTER_API_KEY") and execution_engine is None:
-        return {
-            "ok": False,
-            "message": "OPENROUTER_API_KEY is required for a real model smoke test.",
-            "status": "not_connected",
-        }
-
-    plan = {
-        "task": task,
-        "selected_skill": "reality.smoke_test",
-        "mode": "SOLO",
-        "connectors": ["openrouter", "local_filesystem"],
-        "seat_assignments": [
-            {
-                "seat": "builder",
-                "model": "gpt-4.1-mini",
-                "reason": "Reality smoke uses a cheap active OpenRouter model and writes the result to disk.",
-            }
-        ],
-        "estimated_cost_tier": "cheapest",
-        "confidence": 1.0,
-        "warnings": [],
-    }
-    started = time.perf_counter()
-    router = ModelRouter(execution_engine=execution_engine or ExecutionEngine.load())
-    execution = router.route(
-        task=(
-            "Complete this FusionDesk reality smoke test. "
-            "Return one concise sentence describing the completed task.\n\n"
-            f"Task: {task}"
-        ),
-        seat_plan=plan,
-        memory_context={
-            "recap": "Reality smoke test. This must be a real model execution result saved to a visible file.",
-            "tool_state": {
-                "openrouter": "active",
-                "local_filesystem": "active for writing the smoke result file",
-            },
-        },
-    )
-    latency_ms = round((time.perf_counter() - started) * 1000)
-    answer = str(execution.get("answer") or execution.get("message") or "").strip()
-    if not execution.get("ok") or not answer:
-        return {
-            "ok": False,
-            "message": execution.get("message") or "Smoke execution returned no answer.",
-            "status": "execution_failed",
-            "execution": execution.get("execution", execution),
-            "latency_ms": latency_ms,
-        }
-
-    target_dir = output_dir or REALITY_SMOKE_DIR
-    target_dir.mkdir(parents=True, exist_ok=True)
-    filename = f"{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:8]}-reality-smoke.md"
-    output_path = target_dir / filename
-    execution_details = execution.get("execution") or {}
-    output_path.write_text(
-        "\n".join(
-            [
-                "# FusionDesk Reality Smoke Test",
-                "",
-                f"- task: {task}",
-                f"- status: complete",
-                f"- model: {execution_details.get('model') or 'unknown'}",
-                f"- connector: {execution_details.get('connector') or 'unknown'}",
-                f"- latency_ms: {latency_ms}",
-                "",
-                "## Model Output",
-                "",
-                answer,
-                "",
-            ]
-        )
-    )
-    return {
-        "ok": True,
-        "message": f"Reality smoke test completed and wrote {output_path}",
-        "status": "complete",
-        "task": task,
-        "model": execution_details.get("model"),
-        "connector": execution_details.get("connector"),
-        "output_path": str(output_path),
-        "text": answer,
-        "execution": execution_details,
-        "latency_ms": latency_ms,
-    }
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -1586,7 +1450,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def stream_fusiondesk_chat(self, prompt: str, session_id: str | None = None) -> None:
         task = fusiondesk_task_from_prompt(prompt)
-        trace("stream.fusiondesk.start", task=task)
+        trace("stream.executive.start", task=task)
         self.send_response(200)
         self.send_header("content-type", "application/x-ndjson")
         self.send_header("cache-control", "no-store, max-age=0")
@@ -1604,78 +1468,30 @@ class Handler(BaseHTTPRequestHandler):
             )
             assistant_id = assistant["id"]
 
-        result = seat_assignment({"task": task})
-        if not result.get("ok"):
-            message = result.get("message", "Seat assignment failed.")
-            if session_id and assistant_id:
-                SESSION_STORE.update_message(session_id, assistant_id, content=f"Error: {message}", status="error")
-            self.send_stream_event({"type": "error", "message": message})
-            return
-        if session_id and assistant_id:
-            SESSION_STORE.update_message(
-                session_id,
-                assistant_id,
-                metadata={
-                    "selected_skill": result.get("selected_skill"),
-                    "mode": result.get("mode"),
-                    "connectors": result.get("connectors"),
-                    "confidence": result.get("confidence"),
-                },
-            )
-        memory_context = build_fusiondesk_memory_context(
-            SESSION_STORE.messages(session_id) if session_id else [{"role": "user", "content": prompt}],
-            result,
-        )
-        if session_id and assistant_id:
-            SESSION_STORE.update_message(
-                session_id,
-                assistant_id,
-                metadata={
-                    "memory_recap": memory_context.get("recap"),
-                    "known_facts": memory_context.get("facts", {}),
-                    "tool_state": memory_context.get("tool_state", {}),
-                },
-            )
+        result = executive_command_chat(task, history=SESSION_STORE.messages(session_id) if session_id else [])
+        command = result.get("command") or {}
+        mission = result.get("mission") or {}
         self.send_stream_event(
             {
                 "type": "plan",
-                "selected_skill": result.get("selected_skill"),
-                "mode": result.get("mode"),
-                "connectors": result.get("connectors"),
-                "seat_assignments": result.get("seat_assignments"),
-                "confidence": result.get("confidence"),
-                "memory_recap": memory_context.get("recap"),
-                "tool_state": memory_context.get("tool_state"),
+                "route": "executive_command_center",
+                "mission_id": mission.get("id"),
+                "workflow": mission.get("workflow"),
+                "seat_assignments": (mission.get("seat_plan") or {}).get("seat_assignments"),
+                "runtime_steps": mission.get("runtime_steps") or (mission.get("execution") or {}).get("runtime_steps"),
             }
         )
-        streamed = ""
-        for event in MODEL_ROUTER.route_stream(task=task, seat_plan=result, memory_context=memory_context):
-            if event.get("type") == "token":
-                streamed += event.get("text") or ""
-                if session_id and assistant_id:
-                    SESSION_STORE.update_message(session_id, assistant_id, content=streamed or "Thinking...", status="running")
-            elif event.get("type") == "done":
-                streamed = event.get("message") or streamed
-                if session_id and assistant_id:
-                    SESSION_STORE.update_message(
-                        session_id,
-                        assistant_id,
-                        content=streamed,
-                        status="done",
-                        metadata={"execution": event.get("execution", {})},
-                    )
-            elif event.get("type") == "error":
-                message = event.get("message") or "FusionDesk execution failed."
-                if session_id and assistant_id:
-                    SESSION_STORE.update_message(
-                        session_id,
-                        assistant_id,
-                        content=f"Error: {message}",
-                        status="error",
-                        metadata={"execution": event.get("execution", {})},
-                    )
-            self.send_stream_event(event)
-        trace("stream.fusiondesk.sent", task=task)
+        message = result.get("message") or ""
+        if session_id and assistant_id:
+            SESSION_STORE.update_message(
+                session_id,
+                assistant_id,
+                content=message,
+                status="done" if result.get("ok") else "error",
+                metadata={"command_id": command.get("id"), "mission_id": mission.get("id"), "execution": result.get("execution", {})},
+            )
+        self.send_stream_event({"type": "done" if result.get("ok") else "error", "message": message, "command": command, "mission": mission})
+        trace("stream.executive.sent", task=task, ok=result.get("ok"))
 
     def do_GET(self) -> None:
         parsed = urlparse(self.path)
@@ -1696,6 +1512,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/reality/audit":
             self.send_json(runtime_reality_audit())
+            return
+        if path == "/api/reality/smoke":
+            self.send_json(reality_smoke_check())
             return
         if path == "/api/executive":
             self.send_json(EXECUTIVE_COMMAND_CENTER.dashboard_snapshot(system_health()))
@@ -1829,14 +1648,13 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(result)
             return
         if path == "/api/fusiondesk/assign":
-            trace("router.fusiondesk.assign_endpoint", route_selected="fusiondesk_assign", skipped_local_model=True)
-            result = seat_assignment(payload)
+            trace("router.fusiondesk.assign_endpoint", route_selected="executive_command_center", skipped_local_model=True)
+            task = str(payload.get("task") or payload.get("user_goal") or payload.get("goal") or "").strip()
+            if not task:
+                self.send_json({"ok": False, "message": "Task is required."}, 400)
+                return
+            result = executive_command_response({"user_goal": task})
             self.send_json(result, 200 if result.get("ok") else 400)
-            return
-        if path == "/api/model/generate":
-            trace("router.model.generate", route_selected="openrouter_model_generate", skipped_local_model=True)
-            result = model_generate_response(payload)
-            self.send_json(result, 200 if result.get("ok") else 502)
             return
         if path == "/api/diagnostics/scan":
             trace("router.diagnostics.scan", route_selected="bugready", skipped_local_model=True)
@@ -1848,13 +1666,8 @@ class Handler(BaseHTTPRequestHandler):
             result = diagnostics_recover(payload)
             self.send_json(result, 200 if result.get("ok") else 404)
             return
-        if path == "/api/reality/smoke":
-            trace("router.reality.smoke", route_selected="openrouter_reality_smoke", skipped_local_model=True)
-            result = run_reality_smoke(payload)
-            self.send_json(result, 200 if result.get("ok") else 502)
-            return
         if path == "/api/missions":
-            trace("router.missions.create", route_selected="mission_runtime", skipped_local_model=True)
+            trace("router.missions.create", route_selected="executive_command_center", skipped_local_model=True)
             result = mission_response(payload)
             self.send_json(result, 200 if result.get("ok") else 400)
             return

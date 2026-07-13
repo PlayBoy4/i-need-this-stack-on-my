@@ -7,6 +7,7 @@ from dashboard.server import (
     extract_user_facts,
     normalize_session_id,
     route_remote_command,
+    run_trademaster_review,
     system_health,
     tool_state_for_plan,
 )
@@ -38,39 +39,93 @@ def test_backend_health_reports_persistent_routes():
     assert health["status"] == "ok"
     assert "fusiondesk" in health["routes"]
     assert "trademaster" in health["routes"]
-    assert "claude_code" in health["routes"]
-    assert "codex" in health["routes"]
     assert health["sessionStoreReady"] is True
 
 
 def test_remote_trademaster_routes_to_fusiondesk(monkeypatch):
     calls = []
 
-    def fake_fusiondesk(prompt, history=None):
-        calls.append(prompt)
-        return {"ok": True, "message": "TradeMaster plan", "route": "fusiondesk"}
+    class FakeExecutiveCommandCenter:
+        def run_command(self, user_goal):
+            calls.append(user_goal)
+            return {
+                "id": "exec-test",
+                "status": "complete",
+                "report": "TradeMaster plan",
+                "mission": {"id": "mission-test", "status": "complete", "final_answer": "TradeMaster plan", "seat_plan": {}, "execution": {}},
+            }
 
-    monkeypatch.setattr("dashboard.server.fusiondesk_chat", fake_fusiondesk)
+    monkeypatch.setattr("dashboard.server.EXECUTIVE_COMMAND_CENTER", FakeExecutiveCommandCenter())
 
     result = route_remote_command("/trademaster risk review ES futures", [])
 
     assert result["ok"] is True
     assert result["message"] == "TradeMaster plan"
-    assert calls == ["Use FusionDesk risk review ES futures"]
+    assert calls == ["risk review ES futures"]
 
 
-def test_claude_and_codex_routes_are_guarded(monkeypatch):
-    monkeypatch.setattr("dashboard.server.FUSIONDESK_AGENT_CLI_ENABLED", False)
+def test_claude_and_codex_commands_route_to_executive_center(monkeypatch):
+    calls = []
+
+    class FakeExecutiveCommandCenter:
+        def run_command(self, user_goal):
+            calls.append(user_goal)
+            return {
+                "id": "exec-test",
+                "status": "complete",
+                "report": f"handled {user_goal}",
+                "mission": {
+                    "id": "mission-test",
+                    "status": "complete",
+                    "final_answer": f"handled {user_goal}",
+                    "seat_plan": {"selected_skill": "orchestration.solo"},
+                    "execution": {},
+                },
+            }
+
+    monkeypatch.setattr("dashboard.server.EXECUTIVE_COMMAND_CENTER", FakeExecutiveCommandCenter())
 
     claude = route_remote_command("/claude explain this repo", [])
     codex = route_remote_command("/codex audit this repo", [])
 
-    assert claude["ok"] is False
-    assert claude["route"] == "claude_code"
-    assert "disabled" in claude["message"]
-    assert codex["ok"] is False
-    assert codex["route"] == "codex"
-    assert "disabled" in codex["message"]
+    assert claude["ok"] is True
+    assert claude["route"] == "executive_command_center"
+    assert codex["ok"] is True
+    assert codex["route"] == "executive_command_center"
+    assert calls == ["explain this repo", "audit this repo"]
+
+
+def test_trademaster_review_delegates_to_executive_center():
+    calls = []
+
+    class FakeExecutiveCommandCenter:
+        def run_command(self, user_goal):
+            calls.append(user_goal)
+            return {
+                "id": "exec-trade-review",
+                "status": "complete",
+                "report": "Trade review saved",
+                "mission": {
+                    "id": "mission-trade-review",
+                    "status": "complete",
+                    "final_answer": "Trade review saved",
+                    "proof": {
+                        "runtime_dispatcher_used": "RuntimeDispatcher",
+                        "output_file_path": "/tmp/IWM-trade-review.md",
+                    },
+                    "execution": {"runtime_steps": [{"step_type": "file_create", "status": "completed"}]},
+                },
+            }
+
+    result = run_trademaster_review(
+        {"ticker": "IWM", "direction": "Bullish", "entry": "0.24", "exit": "0.40"},
+        command_center=FakeExecutiveCommandCenter(),
+    )
+
+    assert result["ok"] is True
+    assert result["saved"] == "/tmp/IWM-trade-review.md"
+    assert result["message"] == "Trade review saved: /tmp/IWM-trade-review.md"
+    assert calls and calls[0].startswith("TradeMaster review payload:")
 
 
 def test_frontend_uses_backend_session_endpoint():

@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from .mission_runtime import MissionRuntime, mission_timestamp
+from .reality_context import RealityContextCollector, is_reality_context_command
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -34,10 +35,12 @@ class ExecutiveCommandCenter:
         mission_runtime: MissionRuntime | None = None,
         memory_dir: Path | str = DEFAULT_EXECUTIVE_MEMORY_DIR,
         seats_path: Path | str = DEFAULT_SEATS_PATH,
+        reality_context_collector: RealityContextCollector | None = None,
     ):
         self.mission_runtime = mission_runtime or MissionRuntime.load()
         self.memory_dir = Path(memory_dir)
         self.seats_path = Path(seats_path)
+        self.reality_context_collector = reality_context_collector or RealityContextCollector(root=ROOT)
 
     @classmethod
     def load(cls) -> "ExecutiveCommandCenter":
@@ -107,7 +110,8 @@ class ExecutiveCommandCenter:
             "workflow_engine": "MissionRuntime built-in; no standalone DAG engine",
             "memory_engine": "Connected",
             "model_orchestrator": "Partial: OpenRouter registry/failover only",
-            "execution_engine": "Partial: OpenRouter execution only",
+            "runtime_dispatcher": "Connected",
+            "execution_engine": "Partial: OpenRouter model backend behind RuntimeDispatcher",
             "connector_layer": "Partial",
         }
         needed_connectors = ["local_filesystem"]
@@ -140,7 +144,25 @@ class ExecutiveCommandCenter:
         return decision
 
     def delegate(self, command: dict[str, Any], decision: dict[str, Any]) -> dict[str, Any]:
-        mission = self.mission_runtime.run_mission_from_executive_command_center(command["user_goal"])
+        reality_context = None
+        if is_reality_context_command(command["user_goal"]):
+            reality_context = self.reality_context_collector.collect(
+                mission_runtime=self.mission_runtime,
+                command_center=self,
+            )
+            command["loop"].append(
+                {
+                    "stage": "reality_context",
+                    "status": "partial" if reality_context.get("collector_failures") else "complete",
+                    "collector": reality_context.get("collector"),
+                    "context_collected_at": reality_context.get("context_collected_at"),
+                    "collector_failures": reality_context.get("collector_failures", []),
+                }
+            )
+        mission = self.mission_runtime.run_mission_from_executive_command_center(
+            command["user_goal"],
+            reality_context=reality_context,
+        )
         command["mission"] = mission
         command["approvals_required"] = bool(mission.get("approvals_required"))
         delegated = {
@@ -276,6 +298,7 @@ class ExecutiveCommandCenter:
                 "memory_engine": "Connected",
                 "model_orchestrator": "Partial: OpenRouter registry/failover only",
                 "connector_layer": "Partial",
+                "runtime_dispatcher": "Connected",
                 "execution_engine": (system_health or {}).get("execution_engine_status", "Not Connected"),
             },
             "commands": commands[:8],

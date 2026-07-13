@@ -5,6 +5,23 @@ from dashboard.server import executive_command_response
 from fusiondesk.core import ExecutiveCommandCenter, MissionRuntime
 
 
+class FakeExecutionEngine:
+    def execute(self, *, task, plan, memory_context=None):
+        is_judge = plan.get("strict_preferred_models")
+        model = "anthropic/claude-fable-5" if is_judge else "openai/gpt-4o-mini"
+        return {
+            "ok": True,
+            "message": f"{'judge' if is_judge else 'draft'} answer from {model}",
+            "answer": f"{'judge' if is_judge else 'draft'} answer from {model}",
+            "execution": {
+                "connector": "openrouter",
+                "model": model,
+                "attempts": [{"connector": "openrouter", "model": model, "ok": True}],
+                "fallback_used": False,
+            },
+        }
+
+
 def runtime(tmp_path) -> MissionRuntime:
     seats_path = tmp_path / "seats.json"
     seats_path.write_text(json.dumps({
@@ -13,7 +30,7 @@ def runtime(tmp_path) -> MissionRuntime:
         "builder": {"model_key": "gpt-builder"},
         "judge": {"model_key": "claude-judge"},
     }))
-    return MissionRuntime(memory_dir=tmp_path / "missions", seats_path=seats_path)
+    return MissionRuntime(memory_dir=tmp_path / "missions", seats_path=seats_path, execution_engine=FakeExecutionEngine())
 
 
 def command_center(tmp_path) -> ExecutiveCommandCenter:
