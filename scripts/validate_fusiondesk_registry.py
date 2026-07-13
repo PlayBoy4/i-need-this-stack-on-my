@@ -4,10 +4,17 @@
 from __future__ import annotations
 
 import json
+import sys
+import time
 from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from fusiondesk.core.validation_state import REGISTRY_VALIDATION_COMMAND, write_validation_result
+
 SKILLS_PATH = ROOT / "fusiondesk" / "skills" / "registry.json"
 CONNECTORS_PATH = ROOT / "fusiondesk" / "connectors" / "registry.json"
 MODELS_PATH = ROOT / "fusiondesk" / "models" / "profiles.json"
@@ -235,4 +242,28 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    started = time.perf_counter()
+    try:
+        main()
+    except BaseException as exc:
+        write_validation_result(
+            kind="registry_validation",
+            status="failed",
+            command=REGISTRY_VALIDATION_COMMAND,
+            passed_count=0,
+            failed_count=1,
+            exit_code=getattr(exc, "code", 1) if getattr(exc, "code", 1) is not None else 1,
+            duration_ms=(time.perf_counter() - started) * 1000,
+            error_summary=str(exc),
+        )
+        raise
+    write_validation_result(
+        kind="registry_validation",
+        status="passed",
+        command=REGISTRY_VALIDATION_COMMAND,
+        passed_count=1,
+        failed_count=0,
+        exit_code=0,
+        duration_ms=(time.perf_counter() - started) * 1000,
+        error_summary="",
+    )

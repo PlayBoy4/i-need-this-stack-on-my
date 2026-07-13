@@ -14,6 +14,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+from .validation_state import read_validation_state
+
 
 ROOT = Path(__file__).resolve().parents[2]
 SECRET_KEY_PATTERN = re.compile(r"(api[_-]?key|token|secret|password|cookie|authorization|credential)", re.IGNORECASE)
@@ -211,16 +213,7 @@ class RealityContextCollector:
         }
 
     def _collect_validation_state(self) -> dict[str, Any]:
-        return {
-            "pytest": {
-                "status": "unknown",
-                "reason": "Reality Context is read-only and does not rerun tests unless explicitly requested.",
-            },
-            "registry_validation": {
-                "status": "unknown",
-                "reason": "Reality Context is read-only and does not rerun registry validation unless explicitly requested.",
-            },
-        }
+        return read_validation_state(root=self.root)
 
     def _collect_execution_graph(self) -> dict[str, Any]:
         return {
@@ -245,8 +238,8 @@ class RealityContextCollector:
             "missing_or_partial_runtimes": [
                 "interactive browser control is not configured; browser_open uses macOS open when available",
                 "connector layer remains partial outside the local filesystem/browser/safe shell/model runtimes",
-                "validation state is not persisted as a last-known test record",
             ],
+            "validation_state_source": "dashboard/runtime/validation_state.json when present; stale records are labeled by commit SHA",
         }
 
     def _git_value(self, args: list[str]) -> str | dict[str, Any]:
