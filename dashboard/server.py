@@ -1006,6 +1006,73 @@ def executive_command_response(
     return {"ok": True, "command": command, "executive": executive.to_dict()}
 
 
+def executive_contract_command_response(
+    payload: dict,
+    command_center: ExecutiveCommandCenter | None = None,
+) -> dict:
+    raw_command = str(payload.get("command") or "").strip()
+    if not raw_command:
+        return {"ok": False, "message": "command is required.", "status_code": 400}
+    center = command_center or EXECUTIVE_COMMAND_CENTER
+    try:
+        command_record = center.run_command(
+            raw_command,
+            source=str(payload.get("source") or "api"),
+            expected_response_type=str(payload.get("response_style") or "detailed"),
+        )
+    except ValueError as exc:
+        return {"ok": False, "message": str(exc), "status_code": 400}
+    mission = command_record.get("mission") or {}
+    verification = mission.get("verification_status") or mission.get("verification") or {}
+    return {
+        "ok": command_record.get("status") != "failed",
+        "command": command_record.get("command_contract"),
+        "command_state": {
+            "command_id": command_record.get("id"),
+            "status": command_record.get("status"),
+            "events": command_record.get("progress_events") or [],
+            "memory_reference": command_record.get("memory_path"),
+        },
+        "route": command_record.get("route_decision"),
+        "mission_id": mission.get("id"),
+        "mission_state": mission.get("current_state") or mission.get("status"),
+        "response": command_record.get("response"),
+        "verification": verification,
+        "flint_record": command_record.get("memory_path"),
+    }
+
+
+def executive_contract_command_status(
+    command_id: str,
+    command_center: ExecutiveCommandCenter | None = None,
+) -> dict:
+    center = command_center or EXECUTIVE_COMMAND_CENTER
+    command_record = center.get_command(command_id)
+    if not command_record:
+        return {"ok": False, "message": "Executive command not found.", "status_code": 404}
+    saved_mission = command_record.get("mission") or {}
+    mission_id = saved_mission.get("id")
+    mission = center.mission_runtime.get_mission(mission_id) if mission_id else None
+    mission = mission or saved_mission
+    verification = mission.get("verification_status") or mission.get("verification") or {}
+    return {
+        "ok": True,
+        "command": command_record.get("command_contract"),
+        "command_state": {
+            "command_id": command_record.get("id"),
+            "status": command_record.get("status"),
+            "events": command_record.get("progress_events") or [],
+            "memory_reference": command_record.get("memory_path"),
+        },
+        "route": command_record.get("route_decision"),
+        "mission_id": mission_id,
+        "mission_state": mission.get("current_state") or mission.get("status"),
+        "response": command_record.get("response"),
+        "verification": verification,
+        "flint_record": command_record.get("memory_path"),
+    }
+
+
 def mission_lifecycle_response(
     mission_id: str,
     action: str,
@@ -1752,6 +1819,12 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/executive/commands":
             self.send_json({"ok": True, "commands": EXECUTIVE_COMMAND_CENTER.list_commands()})
             return
+        if path.startswith("/api/executive/command/"):
+            command_id = path.rsplit("/", 1)[-1]
+            result = executive_contract_command_status(command_id)
+            status_code = int(result.pop("status_code", 200))
+            self.send_json(result, status_code)
+            return
         if path.startswith("/api/executive/commands/"):
             command_id = path.rsplit("/", 1)[-1]
             command = EXECUTIVE_COMMAND_CENTER.get_command(command_id)
@@ -1928,6 +2001,12 @@ class Handler(BaseHTTPRequestHandler):
             trace("router.executive.command", route_selected="executive_command_center", skipped_local_model=True)
             result = executive_command_response(payload)
             self.send_json(result, 200 if result.get("ok") else 400)
+            return
+        if path == "/api/executive/command":
+            trace("router.executive.command.contract", route_selected="executive_router", skipped_local_model=True)
+            result = executive_contract_command_response(payload)
+            status_code = int(result.pop("status_code", 200 if result.get("ok") else 422))
+            self.send_json(result, status_code)
             return
         if path == "/api/command":
             prompt = str(payload.get("prompt", "")).strip()

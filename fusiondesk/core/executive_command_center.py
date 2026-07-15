@@ -9,6 +9,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .executive_command import ExecutiveCommand, ExecutiveResponse
+from .executive_router import ExecutiveRouteDecision, ExecutiveRouter
 from .mission_runtime import MissionRuntime, mission_timestamp
 from .reality_context import RealityContextCollector, is_reality_context_command
 
@@ -36,40 +38,89 @@ class ExecutiveCommandCenter:
         memory_dir: Path | str = DEFAULT_EXECUTIVE_MEMORY_DIR,
         seats_path: Path | str = DEFAULT_SEATS_PATH,
         reality_context_collector: RealityContextCollector | None = None,
+        executive_router: ExecutiveRouter | None = None,
     ):
         self.mission_runtime = mission_runtime or MissionRuntime.load()
         self.memory_dir = Path(memory_dir)
         self.seats_path = Path(seats_path)
         self.reality_context_collector = reality_context_collector or RealityContextCollector(root=ROOT)
+        self.executive_router = executive_router or ExecutiveRouter()
 
     @classmethod
     def load(cls) -> "ExecutiveCommandCenter":
         return cls()
 
-    def run_command(self, user_goal: str) -> dict[str, Any]:
-        command = self.create_command(user_goal)
-        observed = self.observe(command)
-        decision = self.decide(command, observed)
-        delegated = self.delegate(command, decision)
-        executed = self.execute(command, delegated)
-        verified = self.verify(command, executed)
-        learned = self.learn(command, verified)
-        report = self.report(command, learned)
-        command["status"] = "complete" if verified.get("ok") else "needs_review"
-        command["report"] = report
+    def run_command(
+        self,
+        user_goal: str,
+        *,
+        source: str = "text",
+        expected_response_type: str = "detailed",
+    ) -> dict[str, Any]:
+        contract, route_decision = self.executive_router.route(
+            user_goal,
+            source=source,
+            response_style=expected_response_type,
+        )
+        command = self.create_command(user_goal, contract=contract, route_decision=route_decision)
+        try:
+            observed = self.observe(command)
+            decision = self.decide(command, observed)
+            delegated = self.delegate(command, decision)
+            executed = self.execute(command, delegated)
+            verified = self.verify(command, executed)
+            learned = self.learn(command, verified)
+            report = self.report(command, learned)
+            command["status"] = "complete" if verified.get("ok") else "needs_review"
+            command["report"] = report
+            terminal_stage = "command.completed" if verified.get("ok") else "command.failed"
+            terminal_message = (
+                "Executive command completed with verified evidence."
+                if verified.get("ok")
+                else "Executive command did not satisfy the verification contract."
+            )
+            command["progress_events"].append(self._command_event(command, terminal_stage, terminal_message))
+            self._append_mission_command_event(command, command["progress_events"][-1])
+            command["response"] = self._executive_response(command, verified).to_dict()
+        except Exception as exc:
+            command["status"] = "failed"
+            command["error"] = str(exc)
+            command["progress_events"].append(
+                self._command_event(command, "command.failed", f"Executive command failed: {exc}")
+            )
+            self._append_mission_command_event(command, command["progress_events"][-1])
+            command["response"] = self._executive_response(
+                command,
+                {"ok": False, "status": "failed", "error": str(exc)},
+            ).to_dict()
         command["memory_path"] = self.save_command_memory(command)
         return command
 
-    def create_command(self, user_goal: str) -> dict[str, Any]:
+    def create_command(
+        self,
+        user_goal: str,
+        *,
+        contract: ExecutiveCommand | None = None,
+        route_decision: ExecutiveRouteDecision | None = None,
+    ) -> dict[str, Any]:
         goal = str(user_goal or "").strip()
         if not goal:
             raise ValueError("user_goal is required")
-        command_id = f"exec-{slugify(goal)}-{uuid.uuid4().hex[:8]}"
+        if contract is None:
+            contract, inferred_route = self.executive_router.route(goal)
+            route_decision = route_decision or inferred_route
+        route_decision = route_decision or self.executive_router.decide(contract)
+        command_id = contract.command_id
+        events = [dict(event) for event in contract.events]
+        events.append(self.executive_router.routed_event(contract, route_decision))
         return {
             "id": command_id,
             "user_goal": goal,
             "status": "created",
-            "created_at": utc_now(),
+            "created_at": contract.timestamp,
+            "command_contract": contract.to_dict(),
+            "route_decision": route_decision.to_dict(),
+            "progress_events": events,
             "loop": [],
             "services": {},
             "mission": None,
@@ -175,6 +226,13 @@ class ExecutiveCommandCenter:
         mission = self.mission_runtime.run_mission_from_executive_command_center(
             command["user_goal"],
             reality_context=reality_context,
+            required_capabilities=(command.get("command_contract") or {}).get("intent", {}).get("required_capabilities"),
+            executive_context={
+                "command_id": command.get("id"),
+                "intent": (command.get("command_contract") or {}).get("intent"),
+                "route_decision": command.get("route_decision"),
+                "events": command.get("progress_events") or [],
+            },
         )
         command["mission"] = mission
         command["approvals_required"] = bool(mission.get("approvals_required"))
@@ -239,6 +297,68 @@ class ExecutiveCommandCenter:
         task_count = len(mission.get("tasks") or [])
         approvals = "approval required" if command.get("approvals_required") else "no approval required"
         return f"Executive Command Center completed mission {mission.get('id')} with {task_count} tasks; {approvals}."
+
+    def _executive_response(self, command: dict[str, Any], verified: dict[str, Any]) -> ExecutiveResponse:
+        mission = command.get("mission") or {}
+        verification = mission.get("verification_status") or mission.get("verification") or {}
+        verification_state = str(
+            verification.get("state")
+            if isinstance(verification, dict)
+            else "VERIFIED" if verified.get("ok") else "REQUIRES_HUMAN_REVIEW"
+        )
+        if not verification_state or verification_state == "None":
+            verification_state = "VERIFIED" if verified.get("ok") else "REQUIRES_HUMAN_REVIEW"
+        evidence = []
+        if command.get("progress_events"):
+            evidence.append(
+                {
+                    "type": "command_event",
+                    "reference": f"command.progress_events[{len(command['progress_events']) - 1}]",
+                    "stage": command["progress_events"][-1].get("stage"),
+                }
+            )
+        if mission.get("memory_path"):
+            evidence.append({"type": "flint_mission_record", "reference": mission["memory_path"]})
+        if isinstance(verification, dict) and verification:
+            evidence.append({"type": "verification", "reference": "mission.verification_status", "state": verification_state})
+        recommendation = str(mission.get("verified_response") or "") if verified.get("ok") else ""
+        response_style = str((command.get("command_contract") or {}).get("expected_response_type") or "detailed")
+        if verified.get("ok"):
+            summary = "Executive command completed with a verified result."
+            next_action = "Review the verified recommendation and evidence."
+        else:
+            summary = "Executive command requires review because its result was not fully verified."
+            next_action = "Resolve the recorded blocker, then resume or rerun the mission."
+        if response_style == "voice":
+            summary = "Executive command completed." if verified.get("ok") else "Executive command requires review."
+        return ExecutiveResponse(
+            response_id=f"response-{uuid.uuid4().hex[:12]}",
+            command_id=str(command.get("id") or ""),
+            status=str(command.get("status") or "failed"),
+            summary=summary,
+            evidence=evidence,
+            recommendation=recommendation,
+            next_action=next_action,
+            verification_state=verification_state,
+        )
+
+    def _append_mission_command_event(self, command: dict[str, Any], event: dict[str, Any]) -> None:
+        mission = command.get("mission")
+        if not isinstance(mission, dict):
+            return
+        mission.setdefault("progress_events", []).append(dict(event))
+        self.mission_runtime.mission_lifecycle.persist(mission)
+
+    @staticmethod
+    def _command_event(command: dict[str, Any], stage: str, message: str) -> dict[str, Any]:
+        return {
+            "at": utc_now(),
+            "stage": stage,
+            "type": stage,
+            "message": message,
+            "command_id": command.get("id"),
+            "mission_id": (command.get("mission") or {}).get("id"),
+        }
 
     def save_command_memory(self, command: dict[str, Any]) -> str:
         self.memory_dir.mkdir(parents=True, exist_ok=True)

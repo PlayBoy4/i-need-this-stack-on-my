@@ -652,9 +652,26 @@ class MissionRuntime:
             "Executive Command Center → Seat Assignment → RuntimeDispatcher → Model/tool runtime → Judge."
         )
 
-    def run_mission_from_executive_command_center(self, user_goal: str, reality_context: dict[str, Any] | None = None) -> dict[str, Any]:
+    def run_mission_from_executive_command_center(
+        self,
+        user_goal: str,
+        reality_context: dict[str, Any] | None = None,
+        required_capabilities: list[str] | None = None,
+        executive_context: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         started = time.perf_counter()
         mission = self.create_mission(user_goal)
+        if executive_context:
+            mission["executive_command"] = {
+                "command_id": executive_context.get("command_id"),
+                "intent": executive_context.get("intent"),
+                "route_decision": executive_context.get("route_decision"),
+            }
+            mission.setdefault("progress_events", []).extend(
+                dict(event)
+                for event in executive_context.get("events") or []
+                if event.get("stage") in {"command.interpreted", "command.routed"}
+            )
         if reality_context:
             mission["reality_context"] = reality_context
             mission["reality_context_is_audit"] = is_reality_context_command(user_goal)
@@ -685,10 +702,11 @@ class MissionRuntime:
         capability_resolution = self.capability_resolver.resolve(
             mission["user_goal"],
             reality_context=mission.get("reality_context"),
+            required_capabilities=required_capabilities,
         )
         mission["capability_resolution"] = capability_resolution
         mission["capabilities_required"] = [
-            str(item.get("requirement_id") or item.get("name") or "unknown")
+            str((item.get("candidates") or [item.get("requirement_id") or item.get("name") or "unknown"])[0])
             for item in capability_resolution.get("required_capabilities") or []
         ]
         mission["capabilities_selected"] = [

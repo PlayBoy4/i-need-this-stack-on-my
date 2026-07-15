@@ -63,6 +63,10 @@ class PresenceEngine:
 
     MISSION_STAGE_MAP = {
         "command.received": ("understanding", "mission", "info"),
+        "command.interpreted": ("thinking", "mission", "info"),
+        "command.routed": ("planning", "mission", "info"),
+        "command.completed": ("complete", "mission", "info"),
+        "command.failed": ("failed", "mission", "error"),
         "mission.created": ("mission_active", "mission", "info"),
         "reality_context.collected": ("context_ready", "mission", "info"),
         "workflow.generated": ("planning", "mission", "info"),
