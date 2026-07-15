@@ -144,21 +144,34 @@ class ExecutiveCommandCenter:
         return decision
 
     def delegate(self, command: dict[str, Any], decision: dict[str, Any]) -> dict[str, Any]:
-        reality_context = None
-        if is_reality_context_command(command["user_goal"]):
+        is_audit = is_reality_context_command(command["user_goal"])
+        if is_audit:
             reality_context = self.reality_context_collector.collect(
                 mission_runtime=self.mission_runtime,
                 command_center=self,
             )
-            command["loop"].append(
-                {
-                    "stage": "reality_context",
-                    "status": "partial" if reality_context.get("collector_failures") else "complete",
-                    "collector": reality_context.get("collector"),
-                    "context_collected_at": reality_context.get("context_collected_at"),
-                    "collector_failures": reality_context.get("collector_failures", []),
-                }
-            )
+        else:
+            reality_context = {
+                "context_collected_at": utc_now(),
+                "collector": "RealityContextCollector.capability_access",
+                "read_only": True,
+                "capability_access": self.reality_context_collector.collect_capability_access(
+                    mission_runtime=self.mission_runtime,
+                    command_center=self,
+                ),
+                "collector_failures": [],
+            }
+        command["loop"].append(
+            {
+                "stage": "reality_context",
+                "status": "partial" if reality_context.get("collector_failures") else "complete",
+                "collector": reality_context.get("collector"),
+                "context_collected_at": reality_context.get("context_collected_at"),
+                "collector_failures": reality_context.get("collector_failures", []),
+                "capability_count": len((reality_context.get("capability_access") or {}).get("capabilities") or []),
+                "audit_mode": is_audit,
+            }
+        )
         mission = self.mission_runtime.run_mission_from_executive_command_center(
             command["user_goal"],
             reality_context=reality_context,
@@ -198,7 +211,9 @@ class ExecutiveCommandCenter:
         verified = {
             "stage": "verify",
             "status": "complete",
-            "ok": bool(tasks) and all(task.get("verification_status") == "verified" for task in tasks),
+            "ok": mission.get("status") == "complete"
+            and bool(tasks)
+            and all(task.get("verification_status") == "verified" for task in tasks),
             "verified_tasks": sum(1 for task in tasks if task.get("verification_status") == "verified"),
             "task_count": len(tasks),
             "approvals_required": command.get("approvals_required", False),
@@ -231,6 +246,45 @@ class ExecutiveCommandCenter:
         command["memory_path"] = str(path)
         path.write_text(json.dumps(command, indent=2, sort_keys=True) + "\n")
         return str(path)
+
+    def manage_mission(
+        self,
+        mission_id: str,
+        action: str,
+        payload: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        data = payload or {}
+        normalized = str(action or "").strip().casefold()
+        if normalized == "approve":
+            return self.mission_runtime.approve_mission(
+                mission_id,
+                approved_by=str(data.get("approved_by") or data.get("actor") or ""),
+            )
+        if normalized == "reject":
+            return self.mission_runtime.reject_mission_approval(
+                mission_id,
+                rejected_by=str(data.get("rejected_by") or data.get("actor") or ""),
+                reason=str(data.get("reason") or "Approval rejected by user."),
+            )
+        if normalized == "resume":
+            return self.mission_runtime.resume_mission(mission_id)
+        if normalized == "pause":
+            return self.mission_runtime.pause_mission(
+                mission_id,
+                reason=str(data.get("reason") or "Paused by user."),
+            )
+        if normalized == "cancel":
+            return self.mission_runtime.cancel_mission(
+                mission_id,
+                reason=str(data.get("reason") or "Cancelled by user."),
+                cancellation_type=str(data.get("cancellation_type") or "user"),
+            )
+        if normalized == "recover":
+            return self.mission_runtime.recover_mission(
+                mission_id,
+                resume=bool(data.get("resume")),
+            )
+        raise ValueError(f"Unsupported mission lifecycle action: {action}")
 
     def list_commands(self) -> list[dict[str, Any]]:
         if not self.memory_dir.exists():

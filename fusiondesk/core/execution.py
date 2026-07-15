@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import inspect
 import os
 import socket
 import time
@@ -334,10 +335,10 @@ def _classify_error_code(message: str) -> str:
 
 
 class ModelConnector(Protocol):
-    def generate(self, *, model: str, messages: list[dict[str, str]], timeout: int) -> str:
+    def generate(self, *, model: str, messages: list[dict[str, str]], timeout: int, max_output_tokens: int | None = None) -> str:
         ...
 
-    def stream_generate(self, *, model: str, messages: list[dict[str, str]], timeout: int):
+    def stream_generate(self, *, model: str, messages: list[dict[str, str]], timeout: int, max_output_tokens: int | None = None):
         ...
 
 
@@ -346,7 +347,7 @@ class OpenRouterConnector:
     api_key: str | None = None
     url: str = OPENROUTER_URL
 
-    def generate(self, *, model: str, messages: list[dict[str, str]], timeout: int) -> str:
+    def generate(self, *, model: str, messages: list[dict[str, str]], timeout: int, max_output_tokens: int | None = None) -> str:
         api_key = (self.api_key or os.environ.get("OPENROUTER_API_KEY") or "").strip()
         if api_key.casefold().startswith("bearer "):
             api_key = api_key.split(" ", 1)[1].strip()
@@ -357,7 +358,7 @@ class OpenRouterConnector:
         payload = {
             "model": provider_model,
             "messages": messages,
-            "max_tokens": model_max_output_tokens(provider_model),
+            "max_tokens": min(model_max_output_tokens(provider_model), max(1, int(max_output_tokens))) if max_output_tokens else model_max_output_tokens(provider_model),
             "stream": False,
         }
         req = urllib.request.Request(
@@ -391,7 +392,7 @@ class OpenRouterConnector:
             raise ModelInvocationError("OpenRouter returned an empty response", code="empty")
         return text
 
-    def stream_generate(self, *, model: str, messages: list[dict[str, str]], timeout: int):
+    def stream_generate(self, *, model: str, messages: list[dict[str, str]], timeout: int, max_output_tokens: int | None = None):
         api_key = (self.api_key or os.environ.get("OPENROUTER_API_KEY") or "").strip()
         if api_key.casefold().startswith("bearer "):
             api_key = api_key.split(" ", 1)[1].strip()
@@ -402,7 +403,7 @@ class OpenRouterConnector:
         payload = {
             "model": provider_model,
             "messages": messages,
-            "max_tokens": model_max_output_tokens(provider_model),
+            "max_tokens": min(model_max_output_tokens(provider_model), max(1, int(max_output_tokens))) if max_output_tokens else model_max_output_tokens(provider_model),
             "stream": True,
         }
         req = urllib.request.Request(
@@ -469,11 +470,11 @@ class ExecutionEngine:
             started = time.perf_counter()
             try:
                 mark_model_attempt(model)
-                answer = self.connectors["openrouter"].generate(
-                    model=model,
-                    messages=messages,
-                    timeout=self.timeout_seconds,
-                )
+                connector = self.connectors["openrouter"]
+                kwargs = {"model": model, "messages": messages, "timeout": self.timeout_seconds}
+                if "max_output_tokens" in inspect.signature(connector.generate).parameters:
+                    kwargs["max_output_tokens"] = self._maximum_output_tokens(plan)
+                answer = connector.generate(**kwargs)
                 latency_ms = round((time.perf_counter() - started) * 1000)
                 output_tokens = estimate_tokens(answer)
                 attempt["ok"] = True
@@ -556,11 +557,11 @@ class ExecutionEngine:
             try:
                 mark_model_attempt(model)
                 yield {"type": "start", "connector": "openrouter", "model": model}
-                for text in self.connectors["openrouter"].stream_generate(
-                    model=model,
-                    messages=messages,
-                    timeout=self.timeout_seconds,
-                ):
+                connector = self.connectors["openrouter"]
+                kwargs = {"model": model, "messages": messages, "timeout": self.timeout_seconds}
+                if "max_output_tokens" in inspect.signature(connector.stream_generate).parameters:
+                    kwargs["max_output_tokens"] = self._maximum_output_tokens(plan)
+                for text in connector.stream_generate(**kwargs):
                     answer_parts.append(text)
                     yield {"type": "token", "text": text}
                 answer = "".join(answer_parts).strip()
@@ -657,6 +658,13 @@ class ExecutionEngine:
             return candidates[candidates.index(current_model) + 1]
         except (ValueError, IndexError):
             return None
+
+    @staticmethod
+    def _maximum_output_tokens(plan: dict[str, Any]) -> int | None:
+        value = plan.get("maximum_output_tokens")
+        if value is None:
+            return None
+        return max(1, min(int(value), 4096))
 
     def _messages(
         self,

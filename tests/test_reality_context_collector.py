@@ -14,6 +14,7 @@ from fusiondesk.core.reality_context import (
 class FakeCollector:
     def __init__(self):
         self.calls = []
+        self.capability_calls = []
 
     def collect(self, **kwargs):
         self.calls.append(kwargs)
@@ -49,6 +50,26 @@ class FakeCollector:
                 "pytest": {"status": "unknown", "reason": "not persisted"},
                 "registry_validation": {"status": "unknown", "reason": "not persisted"},
             },
+        }
+
+    def collect_capability_access(self, **kwargs):
+        self.capability_calls.append(kwargs)
+        return {
+            "generated_at": "2026-07-11T00:00:00Z",
+            "capabilities": [
+                {
+                    "capability_id": "model.generate",
+                    "registered": True,
+                    "wired": True,
+                    "configured": True,
+                    "reachable": True,
+                    "approval_required": False,
+                    "runtime": "openrouter:model_call",
+                    "state": "LIVE_AND_REACHABLE",
+                    "last_verified_at": "2026-07-11T00:00:00Z",
+                    "failure_reason": None,
+                }
+            ],
         }
 
 
@@ -121,15 +142,17 @@ def test_self_audit_commands_trigger_reality_context(tmp_path):
     assert command["mission"]["reality_context"]["collector"] == "FakeCollector"
 
 
-def test_normal_chat_does_not_collect_engineering_context(tmp_path):
+def test_normal_command_collects_capability_context_without_full_engineering_audit(tmp_path):
     collector = FakeCollector()
     center = _center(tmp_path, collector)
 
     command = center.run_command("Write a short welcome note")
 
     assert collector.calls == []
-    assert all(step["stage"] != "reality_context" for step in command["loop"])
-    assert command["mission"]["reality_context"] is None
+    assert len(collector.capability_calls) == 1
+    assert any(step["stage"] == "reality_context" for step in command["loop"])
+    assert command["mission"]["reality_context"]["collector"] == "RealityContextCollector.capability_access"
+    assert command["mission"]["reality_context_is_audit"] is False
 
 
 def test_reality_context_reaches_model_prompt(tmp_path):

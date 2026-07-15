@@ -107,13 +107,14 @@ def test_safe_shell_allowlist_executes_allowed_command(tmp_path):
     assert result["proof"]["exit_code"] == 0
 
 
-def test_safe_shell_rejects_blocked_command(tmp_path):
+def test_safe_shell_holds_destructive_command_for_approval(tmp_path):
     dispatcher = RuntimeDispatcher(root=tmp_path)
 
     result = dispatcher.dispatch(step("shell_command", {"command": "rm -rf ."}), mission={}, seat_plan={})
 
-    assert result["status"] == "failed"
-    assert "not allowlisted" in result["error"]
+    assert result["status"] == "waiting_for_approval"
+    assert result["proof"]["approval_required"] is True
+    assert result["proof"]["approval_type"] == "destructive_shell"
 
 
 def test_timeout_returns_structured_runtime_failure(tmp_path):

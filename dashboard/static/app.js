@@ -151,7 +151,7 @@ async function refresh() {
     $("flintStatus").textContent = data.flint.installed ? "Installed" : "Ready to add";
     $("flintInstall").textContent = data.flint.installCommand;
   }
-  await Promise.allSettled([loadExecutiveDashboard(), loadTradeMaster(), loadCapabilities(), loadMissions(), loadSystemHealth(), loadBugReadyAlert()]);
+  await Promise.allSettled([loadExecutiveDashboard(), loadTradeMaster(), loadCapabilities(), loadMissions(), loadSystemHealth(), loadBugReadyAlert(), loadPresence()]);
 }
 
 function introMessage() {
@@ -270,6 +270,11 @@ async function loadExecutiveDashboard() {
     return;
   }
   renderExecutiveDashboard(data);
+  const lastCommandId = data.last_command?.id;
+  if (lastCommandId) {
+    const command = await api(`/api/executive/commands/${encodeURIComponent(lastCommandId)}`);
+    if (command.ok) renderExecutiveCommand(command.command);
+  }
 }
 
 function renderExecutiveDashboard(data) {
@@ -342,6 +347,109 @@ function renderExecutiveCommand(command) {
       `).join("")}
     </div>
   `;
+  renderWorkspaceResult(command);
+  renderMissionStream(command);
+}
+
+function renderWorkspaceResult(command) {
+  if (!$("workspaceResult")) return;
+  const mission = command?.mission || {};
+  const proof = mission.proof || {};
+  const execution = mission.execution || {};
+  $("workspaceResult").innerHTML = `
+    <div class="proof-grid">
+      <div class="metric"><span>Execution Path</span><strong>Executive Command Center → Mission Runtime → RuntimeDispatcher → Judge → Memory</strong></div>
+      <div class="metric"><span>Runtime Dispatcher</span><strong>${escapeHtml(proof.runtime_dispatcher_used || "Not recorded")}</strong></div>
+      <div class="metric"><span>Judge Model</span><strong>${escapeHtml(execution.judge_model_used || proof.judge_model_used || "Not recorded")}</strong></div>
+      <div class="metric"><span>Memory</span><strong>${escapeHtml(proof.memory_save_path || mission.memory_path || "Not saved")}</strong></div>
+    </div>
+    <pre class="result-proof">${escapeHtml(mission.final_answer || command.report || "No verified result recorded.")}</pre>
+  `;
+}
+
+function renderMissionStream(command) {
+  if (!$("missionStream")) return;
+  const mission = command?.mission || {};
+  const rows = [];
+  (command?.loop || []).forEach((item) => {
+    rows.push({
+      type: item.stage === "reality_context" ? "Reality Context" : "Executive",
+      label: item.stage || "executive",
+      status: item.status || "recorded",
+      detail: item.summary || item.notes || item.mission_id || item.context_collected_at || "",
+    });
+  });
+  (mission.progress_events || []).forEach((event) => {
+    const stage = event.stage || event.event_type || "mission.event";
+    rows.push({
+      type: stage.startsWith("runtime") || stage.startsWith("step") ? "Runtime" : stage.startsWith("mission.failed") ? "Failure" : stage.startsWith("mission.completed") ? "Completion" : stage.startsWith("reality_context") ? "Reality Context" : "Mission",
+      label: stage,
+      status: stage.includes("failed") ? "failed" : "recorded",
+      detail: event.message || event.path || event.step_id || "",
+    });
+  });
+  ((mission.execution || {}).runtime_steps || []).forEach((step) => {
+    rows.push({
+      type: step.approval_required || step.status === "waiting_for_approval" ? "Approval" : "Runtime",
+      label: `${step.step_id || "step"} · ${step.step_type || "runtime"}`,
+      status: step.status || "unknown",
+      detail: step.error || step.runtime || "",
+    });
+  });
+  if (mission.approvals_required) {
+    rows.push({ type: "Approval", label: "approval_required", status: "waiting", detail: "Mission requires approval before automatic repair or protected actions." });
+  }
+  $("missionStream").innerHTML = rows.map((row) => `
+    <div class="stream-row ${streamClass(row.status)}">
+      <span>${escapeHtml(row.type)}</span>
+      <strong>${escapeHtml(row.label)}</strong>
+      <small>${escapeHtml(row.status)}${row.detail ? ` · ${escapeHtml(row.detail)}` : ""}</small>
+    </div>
+  `).join("") || `<p class="muted">No mission lifecycle events recorded yet.</p>`;
+}
+
+function streamClass(status) {
+  const normalized = String(status || "").toLowerCase();
+  if (normalized.includes("fail") || normalized.includes("error")) return "failed";
+  if (normalized.includes("approval") || normalized.includes("waiting")) return "warning";
+  if (normalized.includes("complete") || normalized.includes("recorded")) return "complete";
+  return "active";
+}
+
+async function loadPresence() {
+  if (!$("presenceCore")) return;
+  try {
+    const data = await api("/api/presence");
+    if (!data.ok) return;
+    renderPresence(data.presence || {});
+  } catch (error) {
+    console.warn("[FusionDeskTrace] presence unavailable", error);
+  }
+}
+
+function renderPresence(presence) {
+  const current = presence.state || {};
+  const events = presence.events || [];
+  const stateLabel = current.state || "idle";
+  const severity = current.severity || "info";
+  const coreClass = severity === "error"
+    ? "failure"
+    : severity === "warning"
+      ? "warning"
+      : ["mission_active", "planning", "executing", "runtime_active", "judging"].includes(stateLabel)
+        ? "mission"
+        : "idle";
+  $("presenceStateLabel").textContent = stateLabel.replace(/_/g, " ");
+  $("presenceCore").className = `presence-core ${coreClass}`;
+  const latest = events[events.length - 1] || {};
+  $("presenceMessage").textContent = latest.message || "No presence event recorded yet.";
+  $("presenceEvents").innerHTML = events.slice(-8).reverse().map((event) => `
+    <div class="presence-event ${escapeHtml(event.severity || "info")}">
+      <span>${escapeHtml(event.source || "system")}</span>
+      <strong>${escapeHtml(event.event_type || "event")}</strong>
+      <small>${escapeHtml(event.message || event.state || "")}</small>
+    </div>
+  `).join("") || `<p class="muted">No presence events available.</p>`;
 }
 
 async function loadSystemHealth() {
@@ -462,6 +570,30 @@ function renderSystemHealth(data) {
       ${statusBadge(connector.health)}
     </div>
   `).join("") || `<p class="muted">No connectors registered.</p>`;
+
+  if ($("capabilityAccess")) {
+    const capabilities = data.capability_access?.capabilities || [];
+    $("capabilityAccess").innerHTML = capabilities.map((capability) => {
+      const missing = (capability.missing_environment_variables || []).join(", ");
+      const nextAction = capability.next_setup_action || "No setup action recorded.";
+      const evidence = capability.reachable
+        ? `Verified ${capability.last_verified_at || "now"}`
+        : capability.failure_reason || "No reachability proof recorded.";
+      return `
+        <div class="health-row capability-access-row">
+          <div>
+            <span>${escapeHtml(capability.connector_id || "runtime")}</span>
+            <strong>${escapeHtml(capability.capability_id)}</strong>
+            <small>${escapeHtml(evidence)}</small>
+            <small>Runtime: ${escapeHtml(capability.runtime || "Not wired")} · Approval: ${capability.approval_required ? "required for protected use" : "not required"}</small>
+            ${missing ? `<small>Missing environment variable: ${escapeHtml(missing)}</small>` : ""}
+            ${capability.reachable ? "" : `<small>Next: ${escapeHtml(nextAction)}</small>`}
+          </div>
+          ${statusBadge(capability.state)}
+        </div>
+      `;
+    }).join("") || `<p class="muted">No capability-access evidence available.</p>`;
+  }
 
   $("modelOrchestrator").innerHTML = (data.model_orchestrator || []).map((model) => `
     <div class="model-row">
@@ -769,7 +901,7 @@ $("tradeReviewForm").addEventListener("submit", async (event) => {
   if (data.ok) await loadTradeMaster();
 });
 
-$("missionForm").addEventListener("submit", async (event) => {
+if ($("missionForm")) $("missionForm").addEventListener("submit", async (event) => {
   event.preventDefault();
   const userGoal = $("missionGoal").value.trim();
   if (!userGoal) {
@@ -810,7 +942,7 @@ $("executiveForm").addEventListener("submit", async (event) => {
   }
   renderExecutiveCommand(data.command);
   $("executiveGoal").value = "";
-  await Promise.allSettled([loadExecutiveDashboard(), loadMissions()]);
+  await Promise.allSettled([loadExecutiveDashboard(), loadMissions(), loadPresence()]);
 });
 
 $("prompt").addEventListener("input", (event) => {

@@ -28,12 +28,20 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from fusiondesk.core import BugReadyAgent, ExecutiveCommandCenter, MissionRuntime, RealityContextCollector, SeatAssignmentEngine
+from fusiondesk.core import (
+    BugReadyAgent,
+    ExecutiveCommandCenter,
+    MissionRuntime,
+    PresenceEngine,
+    RealityContextCollector,
+    SeatAssignmentEngine,
+)
 from fusiondesk.core.execution import (
     model_registry_for_api,
     model_status,
     resolve_executable_model,
 )
+from fusiondesk.core.reality_context import capability_access_report
 
 STATIC = ROOT / "dashboard" / "static"
 LOG_DIR = ROOT / "dashboard" / "logs"
@@ -690,6 +698,13 @@ def connector_health_rows() -> list[dict]:
     return rows
 
 
+def capability_access_snapshot() -> dict:
+    return capability_access_report(
+        root=ROOT,
+        runtime_dispatcher=MISSION_RUNTIME.runtime_dispatcher,
+    )
+
+
 def last_execution_from_sessions() -> dict:
     data = SESSION_STORE._read_unlocked()
     latest: dict | None = None
@@ -733,6 +748,7 @@ def system_health() -> dict:
     latency = None
     if isinstance(last_execution, dict):
         latency = last_execution.get("latency_ms") or (last_execution.get("execution") or {}).get("latency_ms")
+    capability_access = capability_access_snapshot()
     return {
         "ok": True,
         "router_status": "Ready",
@@ -741,6 +757,7 @@ def system_health() -> dict:
         "streaming_status": "Ready",
         "model_health": models,
         "connector_health": connector_health_rows(),
+        "capability_access": capability_access,
         "memory_health": memory_health(),
         "last_execution_result": last_execution,
         "failover_chain": models.get("fallback_chain") or models.get("available_models") or [],
@@ -750,6 +767,42 @@ def system_health() -> dict:
         "success_count": successes,
         "failure_count": failures,
         "model_orchestrator": model_rows,
+    }
+
+
+def presence_snapshot() -> dict:
+    """Build renderer-neutral Presence state from real FusionDesk evidence."""
+    engine = PresenceEngine()
+    current_health = system_health()
+    engine.ingest_health_state(current_health)
+
+    command = None
+    commands = EXECUTIVE_COMMAND_CENTER.list_commands()
+    if commands:
+        command = EXECUTIVE_COMMAND_CENTER.get_command(str(commands[0].get("id") or ""))
+
+    mission = (command or {}).get("mission") or None
+    if not mission and command:
+        mission_id = ((command.get("mission") or {}).get("id") or command.get("mission_id"))
+        if mission_id:
+            mission = MISSION_RUNTIME.get_mission(str(mission_id))
+    if not mission:
+        missions = MISSION_RUNTIME.list_missions()
+        if missions:
+            mission = MISSION_RUNTIME.get_mission(str(missions[0].get("id") or ""))
+
+    if mission:
+        engine.ingest_mission(mission)
+        for step in (mission.get("execution") or {}).get("runtime_steps", []) or []:
+            engine.ingest_runtime_step(step, mission_id=mission.get("id"))
+
+    snapshot = engine.snapshot()
+    return {
+        "ok": True,
+        "presence": snapshot,
+        "command_id": (command or {}).get("id"),
+        "mission_id": (mission or {}).get("id"),
+        "source": "system_health + latest Executive command + mission progress_events + runtime_steps",
     }
 
 
@@ -900,6 +953,21 @@ def executive_command_response(payload: dict, command_center: ExecutiveCommandCe
         return {"ok": False, "message": "user_goal is required."}
     command = (command_center or EXECUTIVE_COMMAND_CENTER).run_command(user_goal)
     return {"ok": True, "command": command}
+
+
+def mission_lifecycle_response(
+    mission_id: str,
+    action: str,
+    payload: dict,
+    command_center: ExecutiveCommandCenter | None = None,
+) -> dict:
+    try:
+        mission = (command_center or EXECUTIVE_COMMAND_CENTER).manage_mission(mission_id, action, payload)
+    except KeyError as exc:
+        return {"ok": False, "message": str(exc), "status_code": 404}
+    except ValueError as exc:
+        return {"ok": False, "message": str(exc), "status_code": 409}
+    return {"ok": True, "mission": mission, "action": action}
 
 
 def clean_chat_text(text: str) -> str:
@@ -1569,6 +1637,9 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/system/health":
             self.send_json(system_health())
             return
+        if path == "/api/presence":
+            self.send_json(presence_snapshot())
+            return
         if path == "/api/diagnostics/incidents":
             include_resolved = (query.get("include_resolved") or ["false"])[0].casefold() in {"1", "true", "yes"}
             self.send_json(diagnostics_incidents(include_resolved=include_resolved))
@@ -1601,6 +1672,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/capabilities":
             self.send_json(capability_matrix())
+            return
+        if path == "/api/capabilities/access":
+            self.send_json({"ok": True, **capability_access_snapshot()})
             return
         if path == "/api/missions":
             self.send_json({"ok": True, "missions": MISSION_RUNTIME.list_missions()})
@@ -1734,6 +1808,21 @@ class Handler(BaseHTTPRequestHandler):
             result = diagnostics_recover(payload)
             self.send_json(result, 200 if result.get("ok") else 404)
             return
+        mission_parts = path.strip("/").split("/")
+        if len(mission_parts) == 4 and mission_parts[:2] == ["api", "missions"]:
+            mission_id, action = mission_parts[2], mission_parts[3]
+            if action in {"approve", "reject", "resume", "pause", "cancel", "recover"}:
+                trace(
+                    "router.missions.lifecycle",
+                    route_selected="executive_command_center",
+                    mission_id=mission_id,
+                    action=action,
+                    skipped_local_model=True,
+                )
+                result = mission_lifecycle_response(mission_id, action, payload)
+                status_code = int(result.pop("status_code", 200 if result.get("ok") else 409))
+                self.send_json(result, status_code)
+                return
         if path == "/api/missions":
             trace("router.missions.create", route_selected="executive_command_center", skipped_local_model=True)
             result = mission_response(payload)

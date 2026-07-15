@@ -24,6 +24,37 @@
       ]
     },
     {
+      "id": "openrouter_web_search",
+      "name": "OpenRouter Web Search",
+      "category": "internet_intelligence",
+      "status": "active",
+      "description": "Discovers public web sources through OpenRouter's server-side web search tool; discovered URLs still require FusionDesk safe retrieval before they can support FACT findings.",
+      "required_config": [
+        "OPENROUTER_API_KEY"
+      ],
+      "capabilities": [
+        "research.search"
+      ],
+      "adapter": "fusiondesk.core.internet_intelligence:OpenRouterWebSearchProvider",
+      "provider_states": [
+        "LIVE",
+        "MISSING_CONFIGURATION",
+        "MISSING_CREDENTIAL",
+        "RATE_LIMITED",
+        "AUTH_FAILED",
+        "PROVIDER_ERROR",
+        "EGRESS_BLOCKED",
+        "DISABLED"
+      ],
+      "verification_method": "Provider citation discovery followed by safe HTTPS retrieval, content hashing, provenance preservation, Verification Contract, Judge, and Flint indexing.",
+      "cost_notes": "$0.005 per Exa request through OpenRouter including up to 10 results, plus model token usage; $0.001 per additional result.",
+      "rate_limit_notes": "OpenRouter account and upstream provider rate limits apply; HTTP 429 is surfaced as RATE_LIMITED.",
+      "risk_notes": [
+        "Search snippets are discovery metadata and cannot independently support FACT.",
+        "Never report LIVE until an external response contains real URL citations."
+      ]
+    },
+    {
       "id": "agent_reach",
       "name": "Agent Reach",
       "category": "internet_intelligence",
@@ -100,20 +131,42 @@
       "id": "browser_automation",
       "name": "Browser Automation",
       "category": "browser",
-      "status": "planned",
-      "description": "Browser adapter for webpage inspection, app verification, screenshots, and controlled UI actions.",
+      "status": "active",
+      "description": "Chrome DevTools Protocol adapter for verified rendered-page inspection and approval-aware controlled interaction.",
       "required_config": [],
       "capabilities": [
         "browser.open",
+        "browser.session.create",
+        "browser.navigate",
         "browser.inspect",
+        "browser.extract_text",
         "browser.click",
         "browser.type",
+        "browser.scroll",
         "browser.screenshot",
-        "browser.verify"
+        "browser.session.close"
+      ],
+      "adapter": "fusiondesk.core.browser_runtime:BrowserRuntime",
+      "runtime": "chrome_cdp",
+      "permissions": [
+        "local_process",
+        "network_read",
+        "evidence_write"
+      ],
+      "approval_requirements": "External typing and consequential clicks require explicit approval; read-only public navigation and the approved loopback fixture do not.",
+      "verification_method": "Action-specific before/after rendered observations, accessibility/DOM target evidence, screenshot SHA-256, URL provenance, and no-submission proof.",
+      "failure_states": [
+        "MISSING_RUNTIME",
+        "UNSAFE_TARGET",
+        "AMBIGUOUS_TARGET",
+        "NAVIGATION_TIMEOUT",
+        "WAITING_FOR_APPROVAL",
+        "RESTART_REQUIRED"
       ],
       "risk_notes": [
-        "Do not bypass authentication or consent flows.",
-        "Treat UI automation as high-latency and evidence-producing."
+        "Do not bypass authentication, CAPTCHA, consent, permission, or secret-entry boundaries.",
+        "Do not upload, download, submit, purchase, publish, message, or modify external data in this phase.",
+        "Browser sessions are process-local; restart recovery never replays an ambiguous click."
       ]
     },
     {
@@ -134,6 +187,54 @@
       "risk_notes": [
         "Never overwrite unrelated user changes.",
         "Destructive actions require explicit approval."
+      ]
+    },
+    {
+      "id": "coding_runtime",
+      "name": "Bounded Coding Runtime",
+      "category": "engineering_execution",
+      "status": "active",
+      "description": "Mission-scoped repository inspection, structured patching, allowlisted tests, evidence verification, and before-image rollback.",
+      "required_config": [],
+      "capabilities": [
+        "coding.workspace.create",
+        "coding.inspect",
+        "coding.patch.propose",
+        "coding.patch.apply",
+        "coding.diff.inspect",
+        "test.run",
+        "coding.rollback",
+        "coding.workspace.close"
+      ],
+      "adapter": "fusiondesk.core.coding_runtime:CodingRuntime",
+      "runtime": "bounded_local_process",
+      "permissions": [
+        "repository_read",
+        "approved_scope_write",
+        "allowlisted_test_process",
+        "evidence_write"
+      ],
+      "approval_requirements": "Pre-existing dirty targets and medium/high-risk patches require explicit approval. Commit, push, deploy, package installation, secrets, .git, .env, and the phone submodule are unavailable.",
+      "verification_method": "Baseline and resulting SHA-256 hashes, declared unified diff scope, argument-array test evidence, persisted artifacts, and mission-owned rollback proof.",
+      "limits": {
+        "maximum_files": 5,
+        "maximum_changed_lines": 400,
+        "maximum_patch_bytes": 102400,
+        "maximum_test_output_bytes": 65536
+      },
+      "failure_states": [
+        "PRE_EXISTING_DIRTY",
+        "WAITING_FOR_APPROVAL",
+        "PATH_DENIED",
+        "PATCH_REJECTED",
+        "TEST_FAILED",
+        "TEST_TIMEOUT",
+        "ROLLBACK_CONFLICT",
+        "REQUIRES_RECONCILIATION"
+      ],
+      "risk_notes": [
+        "Never use shell editing, broad Git restore/reset, commit, push, deployment, or package installation.",
+        "A patch or test return is not complete until Verification Contract evidence passes."
       ]
     },
     {

@@ -9,6 +9,7 @@ from dashboard.server import (
     model_generate_response,
     route_remote_command,
     run_trademaster_review,
+    presence_snapshot,
     system_health,
     tool_state_for_plan,
 )
@@ -222,7 +223,32 @@ def test_frontend_surfaces_context_recap_and_trademaster_tab():
     assert "/api/trademaster/status" in app
     assert "/api/capabilities" in app
     assert 'data-view="trademaster"' in html
-    assert 'data-view="capabilities"' in html
+    assert 'data-view="research"' in html
+
+
+def test_command_center_is_primary_interface():
+    app = Path("dashboard/static/app.js").read_text()
+    html = Path("dashboard/static/index.html").read_text()
+
+    assert "<title>FusionDesk Command Center</title>" in html
+    assert 'data-view="chat"' not in html
+    assert 'data-view="engineering"' in html
+    assert 'data-view="research"' in html
+    assert 'data-view="memory"' in html
+    assert 'data-view="runtime"' in html
+    assert 'data-view="operations"' in html
+    assert 'id="executiveForm"' in html
+    assert 'id="missionForm"' not in html
+    assert 'api("/api/executive/commands"' in app
+    assert 'api("/api/presence"' in app
+
+
+def test_presence_snapshot_uses_real_presence_engine():
+    snapshot = presence_snapshot()
+
+    assert snapshot["ok"] is True
+    assert snapshot["presence"]["state"]["last_event_type"]
+    assert snapshot["source"] == "system_health + latest Executive command + mission progress_events + runtime_steps"
 
 
 def test_system_health_reports_runtime_shape():

@@ -3,7 +3,7 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Claude Stack Dashboard</title>
+    <title>FusionDesk Command Center</title>
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
@@ -14,23 +14,19 @@
         <div class="brand">
           <img src="/assets/logo.png" alt="" />
           <div>
-            <strong>Stark Stack</strong>
-            <span>Local AI Control</span>
+            <strong>FusionDesk</strong>
+            <span>Command Center</span>
           </div>
         </div>
         <nav>
           <button class="nav active" data-view="executive">Executive</button>
-          <button class="nav" data-view="chat">Chat</button>
+          <button class="nav" data-view="engineering">Engineering</button>
+          <button class="nav" data-view="research">Research</button>
           <button class="nav" data-view="trademaster">TradeMaster</button>
-          <button class="nav" data-view="capabilities">Map</button>
-          <button class="nav" data-view="missions">Missions</button>
-          <button class="nav" data-view="system">System</button>
-          <button class="nav" data-view="stack">Stack</button>
-          <button class="nav" data-view="seats">Seats</button>
-          <button class="nav" data-view="brain">Brain</button>
-          <button class="nav" data-view="phone">Phone</button>
+          <button class="nav" data-view="memory">Memory</button>
+          <button class="nav" data-view="runtime">Runtime</button>
+          <button class="nav" data-view="operations">Operations</button>
           <button class="nav" data-view="settings">Settings</button>
-          <button class="nav" data-view="logs">Logs</button>
         </nav>
         <div class="side-status">
           <span id="serverDot" class="dot"></span>
@@ -44,14 +40,8 @@
       <main>
         <header class="topbar">
           <div>
-            <p class="eyebrow">Arc reactor online · local-first command layer</p>
-            <h1>Stark-grade local AI cockpit.</h1>
-          </div>
-          <div class="reactor" aria-hidden="true">
-            <span></span>
-            <span></span>
-            <span></span>
-            <b>AI</b>
+            <p class="eyebrow">Executive Kernel · Reality Context · RuntimeDispatcher</p>
+            <h1>FusionDesk Command Center</h1>
           </div>
           <div class="actions">
             <button id="refreshBtn" class="icon-btn" title="Refresh status">↻</button>
@@ -61,41 +51,60 @@
         <div id="bugreadyAlert" class="bugready-alert hidden"></div>
 
         <section id="executive" class="view active">
-          <div class="grid">
-            <article class="panel wide-panel">
-              <p class="eyebrow">FusionDesk Executive OS · partial runtime</p>
-              <h2>Executive Dashboard</h2>
-              <div id="executiveMetrics" class="executive-metrics"></div>
-            </article>
-            <article class="panel">
-              <h2>Executive Command Center</h2>
-              <p class="muted">Runs MissionRuntime and saves memory. No persistent worker fleet is connected yet.</p>
+          <div class="command-center-layout">
+            <section class="workspace-column">
+              <article class="panel command-panel">
+                <p class="eyebrow">Primary Executive Workspace</p>
+                <h2>Command FusionDesk</h2>
+                <p class="muted">Every command submitted here enters the Executive Command Center, Mission Runtime, RuntimeDispatcher, Judge, and Flint memory path.</p>
               <form id="executiveForm" class="seat-form">
                 <label>
-                  <span>Outcome</span>
-                  <textarea id="executiveGoal" rows="4" placeholder="Example: Find me 10 daycare clients and prepare the outreach workflow"></textarea>
+                    <span>Natural-language command</span>
+                    <textarea id="executiveGoal" rows="3" placeholder="Example: Inspect FusionDesk and generate one engineering ticket"></textarea>
                 </label>
-                <button class="primary" type="submit">Run Executive Command</button>
+                  <button class="primary" type="submit">Run Through Executive Kernel</button>
               </form>
-            </article>
-            <article class="panel">
-              <h2>CEO Loop</h2>
-              <div id="ceoLoop" class="ceo-loop"></div>
-            </article>
-            <article class="panel wide-panel">
-              <h2>Last Executive Command</h2>
-              <div id="executiveCurrent" class="health-detail">
-                <p class="muted">No executive command loaded.</p>
-              </div>
-            </article>
-            <article class="panel wide-panel">
-              <h2>Recent Executive Commands</h2>
-              <div id="executiveCommands" class="mission-list"></div>
-            </article>
+              </article>
+              <article class="panel workspace-panel">
+                <p class="eyebrow">Current Work</p>
+                <h2>Mission Result</h2>
+                <div id="executiveCurrent" class="health-detail">
+                  <p class="muted">No executive command loaded.</p>
+                </div>
+                <div id="workspaceResult" class="workspace-result"></div>
+              </article>
+              <article class="panel">
+                <h2>Mission Stream</h2>
+                <div id="missionStream" class="mission-stream">
+                  <p class="muted">Mission lifecycle events appear here after an Executive command runs.</p>
+                </div>
+              </article>
+            </section>
+            <aside class="presence-column">
+              <article class="panel presence-panel">
+                <p class="eyebrow">Fusion Presence</p>
+                <h2 id="presenceStateLabel">Idle</h2>
+                <div id="presenceCore" class="presence-core idle" aria-hidden="true"></div>
+                <p id="presenceMessage" class="muted">Waiting for real mission or health events.</p>
+                <div id="presenceEvents" class="presence-events"></div>
+              </article>
+              <article class="panel">
+                <h2>Executive Metrics</h2>
+                <div id="executiveMetrics" class="executive-metrics compact-metrics"></div>
+              </article>
+              <article class="panel">
+                <h2>CEO Loop</h2>
+                <div id="ceoLoop" class="ceo-loop"></div>
+              </article>
+              <article class="panel">
+                <h2>Recent Commands</h2>
+                <div id="executiveCommands" class="mission-list"></div>
+              </article>
+            </aside>
           </div>
         </section>
 
-        <section id="chat" class="view">
+        <section id="chat" class="view hidden">
           <div class="chat-layout">
             <div class="chat-panel">
               <div id="messages" class="messages">
@@ -192,7 +201,7 @@
           </div>
         </section>
 
-        <section id="capabilities" class="view">
+        <section id="research" class="view">
           <article class="panel wide-panel">
             <p class="eyebrow">FusionDesk master map</p>
             <h2>Capability Matrix</h2>
@@ -200,19 +209,12 @@
           </article>
         </section>
 
-        <section id="missions" class="view">
+        <section id="runtime" class="view">
           <div class="mission-layout">
             <article class="panel">
               <p class="eyebrow">Executable mission runtime · OpenRouter backed</p>
-              <h2>Mission Center</h2>
-              <p class="muted">Creates saved mission records, calls the seat engine, executes through OpenRouter when configured, and writes Flint mission memory.</p>
-              <form id="missionForm" class="seat-form">
-                <label>
-                  <span>User Goal</span>
-                  <textarea id="missionGoal" rows="4" placeholder="Example: Use FusionDesk to research competitors and build a landing page plan"></textarea>
-                </label>
-                <button class="primary" type="submit">Create Mission</button>
-              </form>
+              <h2>Runtime Records</h2>
+              <p class="muted">Mission creation is owned by the Executive Workspace. This office displays saved runtime records, proof, seats, and verification state.</p>
             </article>
             <article class="panel">
               <h2>Current Mission</h2>
@@ -233,7 +235,7 @@
           </div>
         </section>
 
-        <section id="system" class="view">
+        <section id="engineering" class="view">
           <div class="grid">
             <article class="panel">
               <p class="eyebrow">Runtime truth panel</p>
@@ -251,13 +253,18 @@
               <div id="connectorHealth" class="health-table"></div>
             </article>
             <article class="panel wide-panel">
+              <h2>Capability Access</h2>
+              <p class="muted">Runtime truth from registry, adapter wiring, configuration, and the latest verification evidence.</p>
+              <div id="capabilityAccess" class="health-table"></div>
+            </article>
+            <article class="panel wide-panel">
               <h2>Model Orchestrator</h2>
               <div id="modelOrchestrator" class="health-table"></div>
             </article>
           </div>
         </section>
 
-        <section id="stack" class="view">
+        <section id="operations" class="view">
           <div class="grid">
             <article class="panel">
               <h2>Model Server</h2>
@@ -277,7 +284,7 @@
           </div>
         </section>
 
-        <section id="seats" class="view">
+        <section id="seats" class="view hidden">
           <div class="seat-layout">
             <article class="panel">
               <p class="eyebrow">FusionDesk routing core · planning only</p>
@@ -347,7 +354,7 @@
           </div>
         </section>
 
-        <section id="brain" class="view">
+        <section id="memory" class="view">
           <div class="brain-layout">
             <article class="panel flint-hero">
               <div>
@@ -384,7 +391,7 @@
           </div>
         </section>
 
-        <section id="phone" class="view">
+        <section id="phone" class="view hidden">
           <div class="grid">
             <article class="panel">
               <h2>iMessage Bridge</h2>
@@ -430,7 +437,7 @@ TELEGRAM_ALLOWED_CHAT_ID=your_chat_id</code>
           </div>
         </section>
 
-        <section id="logs" class="view">
+        <section id="logs" class="view hidden">
           <article class="panel log-panel">
             <h2>MLX Server Log</h2>
             <pre id="logBox"></pre>

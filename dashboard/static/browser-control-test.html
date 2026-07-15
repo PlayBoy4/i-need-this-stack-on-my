@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>FusionDesk Browser Control Test</title>
+    <style>
+      body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: #15191e; background: #f4f6f8; }
+      main { width: min(680px, calc(100% - 40px)); margin: 64px auto; padding: 32px; background: white; border: 1px solid #ccd2d8; }
+      h1 { margin: 0 0 12px; font-size: 30px; }
+      .status { padding: 12px; border-left: 4px solid #16784a; background: #edf8f2; }
+      label { display: block; margin-top: 24px; font-weight: 650; }
+      input { box-sizing: border-box; width: 100%; margin-top: 8px; padding: 10px; border: 1px solid #7d8791; }
+      button { margin-top: 20px; padding: 10px 16px; border: 0; color: white; background: #1e5b9a; cursor: pointer; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>FusionDesk Browser Control Proof</h1>
+      <p id="proof-status" class="status" aria-live="polite">Browser proof ready</p>
+      <button id="proof-button" type="button">Run browser proof</button>
+      <label for="proof-input">Proof text</label>
+      <input id="proof-input" name="proof-text" type="text" autocomplete="off">
+      <p id="proof-result">No form was submitted.</p>
+    </main>
+    <script>
+      document.getElementById("proof-button").addEventListener("click", () => {
+        document.getElementById("proof-status").textContent = "Browser proof completed";
+        document.getElementById("proof-result").textContent = "Verified button interaction occurred.";
+      });
+    </script>
+  </body>
+</html>

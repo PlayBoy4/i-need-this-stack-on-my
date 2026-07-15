@@ -6,6 +6,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import time
 import urllib.error
@@ -18,6 +19,7 @@ from .validation_state import read_validation_state
 
 
 ROOT = Path(__file__).resolve().parents[2]
+CONNECTOR_REGISTRY_PATH = ROOT / "fusiondesk" / "connectors" / "registry.json"
 SECRET_KEY_PATTERN = re.compile(r"(api[_-]?key|token|secret|password|cookie|authorization|credential)", re.IGNORECASE)
 SECRET_VALUE_PATTERN = re.compile(
     r"(sk-[A-Za-z0-9_\-]{8,}|sk-or-[A-Za-z0-9_\-]{8,}|Bearer\s+[A-Za-z0-9._\-]+)",
@@ -107,6 +109,362 @@ def format_reality_context_for_prompt(context: dict[str, Any]) -> str:
     )
 
 
+def capability_access_report(
+    *,
+    root: Path | str = ROOT,
+    runtime_dispatcher: Any | None = None,
+    environment: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Classify registered capabilities from adapter, config, and verification evidence."""
+
+    root_path = Path(root).resolve()
+    env = environment if environment is not None else os.environ
+    try:
+        registry = json.loads((root_path / "fusiondesk" / "connectors" / "registry.json").read_text(encoding="utf-8"))
+    except Exception as exc:
+        return {
+            "generated_at": utc_now(),
+            "registry_path": str(root_path / "fusiondesk" / "connectors" / "registry.json"),
+            "capabilities": [],
+            "summary": {"UNKNOWN": 1},
+            "error": str(exc),
+        }
+
+    wiring = dict(getattr(runtime_dispatcher, "CAPABILITY_RUNTIMES", {}) or {})
+    internet_runtime = getattr(runtime_dispatcher, "internet_intelligence", None)
+    internet_status = internet_runtime.provider_status() if internet_runtime else {"search_state": "NOT_CONNECTED", "explicit_url_retrieval": "NOT_CONNECTED"}
+    browser_runtime = getattr(runtime_dispatcher, "browser_runtime", None)
+    browser_status = browser_runtime.status() if browser_runtime else {"state": "MISSING_RUNTIME", "verified_actions": []}
+    coding_runtime = getattr(runtime_dispatcher, "coding_runtime", None)
+    coding_status = coding_runtime.status() if coding_runtime else {"state": "MISSING_RUNTIME", "verified_operations": []}
+    model_runtime = _model_runtime_evidence()
+    now = utc_now()
+    rows: list[dict[str, Any]] = []
+    for connector in registry.get("connectors", []):
+        connector_id = str(connector.get("id") or "")
+        required = [str(item) for item in connector.get("required_config") or []]
+        missing = [name for name in required if not env.get(name)]
+        configured = not missing
+        for capability_id in connector.get("capabilities") or []:
+            capability_id = str(capability_id)
+            runtime = wiring.get(capability_id)
+            wired = bool(runtime)
+            if capability_id == "research.search":
+                reachable, verified_at, failure = _internal_capability_reachability(
+                    capability_id,
+                    root_path,
+                    model_runtime,
+                    internet_status,
+                    now,
+                )
+                provider_state = str(internet_status.get("search_state") or "MISSING_CONFIGURATION")
+                if missing:
+                    state = "WIRED_BUT_MISSING_CREDENTIAL"
+                elif provider_state == "LIVE":
+                    state = "LIVE_AND_REACHABLE"
+                elif provider_state in {
+                    "RATE_LIMITED",
+                    "AUTH_FAILED",
+                    "PROVIDER_ERROR",
+                    "EGRESS_BLOCKED",
+                    "DISABLED",
+                }:
+                    state = provider_state
+                else:
+                    state = "UNKNOWN"
+            else:
+                reachable, verified_at, failure = _capability_reachability(
+                    connector_id=connector_id,
+                    capability_id=capability_id,
+                    wired=wired,
+                    configured=configured,
+                    root=root_path,
+                    model_runtime=model_runtime,
+                    browser_status=browser_status,
+                    coding_status=coding_status,
+                    now=now,
+                )
+                state = _capability_state(
+                    connector_id=connector_id,
+                    wired=wired,
+                    configured=configured,
+                    reachable=reachable,
+                    failure=failure,
+                )
+            next_action = _capability_next_action(
+                connector_id=connector_id,
+                capability_id=capability_id,
+                state=state,
+                missing=missing,
+                runtime=runtime,
+            )
+            rows.append(
+                {
+                    "capability_id": capability_id,
+                    "connector_id": connector_id,
+                    "registered": True,
+                    "wired": wired,
+                    "configured": configured,
+                    "reachable": reachable,
+                    "approval_required": _capability_requires_approval(capability_id),
+                    "runtime": runtime,
+                    "state": state,
+                    "last_verified_at": verified_at,
+                    "failure_reason": failure,
+                    "missing_environment_variables": missing,
+                    "setup_location": str(root_path / ".env") if required else None,
+                    "next_setup_action": next_action,
+                    "restart_required": bool(missing) and wired,
+                }
+            )
+
+    registered_ids = {row["capability_id"] for row in rows}
+    for capability_id in (
+        "memory.save",
+        "memory.recall",
+        "memory.retrieve",
+        "research.search",
+        "research.fetch_url",
+        "research.extract",
+        "research.synthesize",
+        "repository.inspect",
+        "local_api.get",
+        "judge.verify",
+    ):
+        if capability_id in registered_ids:
+            continue
+        runtime = wiring.get(capability_id)
+        reachable, verified_at, failure = _internal_capability_reachability(
+            capability_id,
+            root_path,
+            model_runtime,
+            internet_status,
+            now,
+        )
+        provider_state = str(internet_status.get("search_state") or "MISSING_CONFIGURATION")
+        missing = (
+            ["OPENROUTER_API_KEY"]
+            if capability_id in {"judge.verify", "research.search"} and not env.get("OPENROUTER_API_KEY")
+            else []
+        )
+        configured = not missing and not (
+            capability_id == "research.search" and provider_state == "DISABLED"
+        )
+        if missing:
+            state = "WIRED_BUT_MISSING_CREDENTIAL"
+        elif capability_id == "research.search" and provider_state in {
+            "RATE_LIMITED",
+            "AUTH_FAILED",
+            "PROVIDER_ERROR",
+            "EGRESS_BLOCKED",
+            "DISABLED",
+        }:
+            state = provider_state
+        elif capability_id == "local_api.get" and not reachable:
+            state = "WIRED_BUT_MISSING_CONFIGURATION"
+        else:
+            state = "LIVE_AND_REACHABLE" if runtime and reachable else "UNKNOWN" if runtime else "REGISTERED_BUT_NOT_WIRED"
+        rows.append(
+            {
+                "capability_id": capability_id,
+                "connector_id": "fusiondesk_runtime",
+                "registered": True,
+                "wired": bool(runtime),
+                "configured": configured,
+                "reachable": reachable,
+                "approval_required": _capability_requires_approval(capability_id),
+                "runtime": runtime,
+                "state": state,
+                "last_verified_at": verified_at,
+                "failure_reason": failure,
+                "missing_environment_variables": missing,
+                "setup_location": str(root_path / ".env") if missing else None,
+                "next_setup_action": (
+                    "Provide an approved loopback URL in the mission command."
+                    if capability_id == "local_api.get"
+                    else "Add OPENROUTER_API_KEY to .env, restart the dashboard, and run a live search proof."
+                    if capability_id == "research.search" and not reachable
+                    else "Add OPENROUTER_API_KEY to .env, then restart the dashboard."
+                    if missing
+                    else None
+                ),
+                "restart_required": bool(missing),
+            }
+        )
+
+    summary: dict[str, int] = {}
+    for row in rows:
+        summary[row["state"]] = summary.get(row["state"], 0) + 1
+    return {
+        "generated_at": now,
+        "registry_path": str(root_path / "fusiondesk" / "connectors" / "registry.json"),
+        "capabilities": rows,
+        "summary": summary,
+    }
+
+
+def _model_runtime_evidence() -> dict[str, Any]:
+    try:
+        from .execution import model_status
+
+        return model_status()
+    except Exception as exc:
+        return {"last_execution": None, "error": str(exc)}
+
+
+def _capability_reachability(
+    *,
+    connector_id: str,
+    capability_id: str,
+    wired: bool,
+    configured: bool,
+    root: Path,
+    model_runtime: dict[str, Any],
+    browser_status: dict[str, Any],
+    coding_status: dict[str, Any],
+    now: str,
+) -> tuple[bool, str | None, str | None]:
+    if not wired:
+        return False, None, "No RuntimeDispatcher adapter is wired for this registered capability."
+    if not configured:
+        return False, None, "Required environment configuration is missing."
+    if connector_id == "local_filesystem":
+        if not root.exists():
+            return False, None, "FusionDesk workspace does not exist."
+        if capability_id in {"file.write", "file.patch"} and not os.access(root, os.W_OK):
+            return False, now, "FusionDesk workspace is not writable."
+        return True, now, None
+    if connector_id == "browser_automation":
+        if capability_id == "browser.open":
+            available = bool(shutil.which("open"))
+            return available, now, None if available else "macOS open command is unavailable."
+        action_for_capability = {
+            "browser.session.create": "SESSION_CREATE",
+            "browser.navigate": "NAVIGATE",
+            "browser.inspect": "INSPECT",
+            "browser.extract_text": "EXTRACT_TEXT",
+            "browser.click": "CLICK",
+            "browser.type": "TYPE",
+            "browser.scroll": "SCROLL",
+            "browser.screenshot": "SCREENSHOT",
+            "browser.session.close": "SESSION_CLOSE",
+        }.get(capability_id)
+        if browser_status.get("state") != "LIVE":
+            return False, None, "Chrome/Chromium CDP runtime is unavailable."
+        if action_for_capability in set(browser_status.get("verified_actions") or []):
+            return True, browser_status.get("last_verified_at") or now, None
+        return False, None, "Browser runtime is installed but this action has no successful live proof in the current process."
+    if connector_id == "coding_runtime":
+        if coding_status.get("state") == "MISSING_RUNTIME":
+            return False, None, "Bounded coding runtime is unavailable."
+        if capability_id in set(coding_status.get("verified_operations") or []):
+            return True, coding_status.get("last_verified_at") or now, None
+        return False, None, "Bounded coding operation is wired but has no successful live proof in the current process."
+    if connector_id == "openrouter":
+        last = model_runtime.get("last_execution") or {}
+        if last.get("ok") is True:
+            return True, last.get("at"), None
+        if last:
+            return False, last.get("at"), str(last.get("error") or "Last model invocation failed.")
+        return False, None, "Configured, but no successful live model invocation is recorded in this server process."
+    return False, None, "Runtime adapter exists but has not been verified for this connector."
+
+
+def _internal_capability_reachability(
+    capability_id: str,
+    root: Path,
+    model_runtime: dict[str, Any],
+    internet_status: dict[str, Any],
+    now: str,
+) -> tuple[bool, str | None, str | None]:
+    if capability_id in {"memory.save", "memory.recall", "memory.retrieve"}:
+        return root.exists() and os.access(root, os.W_OK), now, None
+    if capability_id == "repository.inspect":
+        available = bool(shutil.which("git")) and (root / ".git").exists()
+        return available, now, None if available else "Git or the repository metadata is unavailable."
+    if capability_id == "local_api.get":
+        return False, None, "Reachability depends on the loopback URL supplied by the mission."
+    if capability_id == "research.search":
+        provider_state = str(internet_status.get("search_state") or "MISSING_CONFIGURATION")
+        provider_rows = internet_status.get("providers") or []
+        verified_at = next(
+            (row.get("last_verified_at") for row in provider_rows if row.get("last_verified_at")),
+            None,
+        )
+        if provider_state == "LIVE":
+            return True, verified_at or now, None
+        failure = {
+            "MISSING_CREDENTIAL": "OPENROUTER_API_KEY is not configured.",
+            "MISSING_CONFIGURATION": "OpenRouter web search is configured but has no successful live proof.",
+            "RATE_LIMITED": "OpenRouter web search is rate limited.",
+            "AUTH_FAILED": "OpenRouter rejected the configured credential.",
+            "PROVIDER_ERROR": "OpenRouter web search returned a provider error.",
+            "EGRESS_BLOCKED": "Runtime egress to OpenRouter web search is blocked.",
+            "DISABLED": "Public web search is disabled.",
+        }.get(provider_state, f"Public-search provider state is {provider_state}.")
+        return False, verified_at, failure
+    if capability_id == "research.fetch_url":
+        live = internet_status.get("explicit_url_retrieval") == "LIVE"
+        return live, now if live else None, None if live else "Explicit public HTTPS retrieval is unavailable."
+    if capability_id in {"research.extract", "research.synthesize"}:
+        return True, now, None
+    if capability_id == "judge.verify":
+        last = model_runtime.get("last_execution") or {}
+        return bool(last.get("ok")), last.get("at"), None if last.get("ok") else "No successful live Judge/model call is recorded."
+    return False, None, "No verification rule is defined."
+
+
+def _capability_state(*, connector_id: str, wired: bool, configured: bool, reachable: bool, failure: str | None) -> str:
+    if connector_id.startswith("social_"):
+        return "PLACEHOLDER"
+    if not wired:
+        return "REGISTERED_BUT_NOT_WIRED"
+    if not configured:
+        return "WIRED_BUT_MISSING_CREDENTIAL"
+    if reachable:
+        return "LIVE_AND_REACHABLE"
+    if failure and "configuration" in failure.casefold():
+        return "WIRED_BUT_MISSING_CONFIGURATION"
+    return "UNKNOWN"
+
+
+def _capability_next_action(
+    *, connector_id: str,
+    capability_id: str,
+    state: str,
+    missing: list[str],
+    runtime: str | None,
+) -> str | None:
+    if missing and runtime:
+        return f"Add {', '.join(missing)} to .env, then restart the dashboard."
+    if state == "PLACEHOLDER":
+        return "Implement and verify a platform API adapter before enabling this capability."
+    if not runtime:
+        return f"Implement a connector adapter for {connector_id}:{capability_id}; credentials alone will not enable it."
+    if state == "UNKNOWN" and connector_id == "openrouter":
+        return "Run a live model mission to verify OpenRouter reachability."
+    if state == "UNKNOWN" and connector_id == "openrouter_web_search":
+        return "Run a live research.search mission to verify provider citations and safe source retrieval."
+    if state == "UNKNOWN" and connector_id == "coding_runtime":
+        return "Run the isolated local coding proof through Command Center before marking this operation live."
+    return None
+
+
+def _capability_requires_approval(capability_id: str) -> bool:
+    return capability_id in {
+        "file.write",
+        "file.patch",
+        "process.run",
+        "gpu.job_start",
+        "gpu.job_stop",
+        "artifact.download",
+        "social.publish",
+        "social.schedule",
+        "video.metadata_update",
+        "memory.save",
+    }
+
+
 class RealityContextCollector:
     """Collects bounded, read-only evidence for FusionDesk self-audit missions."""
 
@@ -143,6 +501,7 @@ class RealityContextCollector:
             "server_state": {},
             "validation_state": {},
             "execution_graph": {},
+            "capability_access": {},
             "collector_failures": [],
         }
         self._safe_collect(context, "repository", lambda: self._collect_repository())
@@ -150,8 +509,20 @@ class RealityContextCollector:
         self._safe_collect(context, "server_state", lambda: self._collect_server_state(system_health))
         self._safe_collect(context, "validation_state", self._collect_validation_state)
         self._safe_collect(context, "execution_graph", self._collect_execution_graph)
+        self._safe_collect(
+            context,
+            "capability_access",
+            lambda: self.collect_capability_access(mission_runtime=mission_runtime, command_center=command_center),
+        )
         context["elapsed_ms"] = round((time.perf_counter() - started) * 1000, 2)
         return redact_secrets(context)
+
+    def collect_capability_access(self, *, mission_runtime: Any | None = None, command_center: Any | None = None) -> dict[str, Any]:
+        runtime = mission_runtime or getattr(command_center, "mission_runtime", None)
+        return capability_access_report(
+            root=self.root,
+            runtime_dispatcher=getattr(runtime, "runtime_dispatcher", None),
+        )
 
     def _safe_collect(self, context: dict[str, Any], key: str, collector: Callable[[], dict[str, Any]]) -> None:
         try:

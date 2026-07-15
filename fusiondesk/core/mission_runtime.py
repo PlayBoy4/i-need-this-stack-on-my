@@ -15,9 +15,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .capability_resolver import CapabilityResolver
+from .flint_retrieval import FlintRetrieval
+from .mission_lifecycle import MissionLifecycle, MissionState
 from .model_router import ModelRouter
-from .reality_context import build_reality_audit_prompt, format_reality_context_for_prompt, is_reality_context_command
+from .reality_context import build_reality_audit_prompt, format_reality_context_for_prompt, is_reality_context_command, redact_secrets
 from .runtime_dispatcher import RuntimeDispatcher
+from .verification_contract import VerificationEvidence, VerificationRequest, VerificationState
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -31,6 +35,8 @@ DEFAULT_TRADING_KNOWLEDGE_PATHS = [
     ROOT / "flint" / "memory" / "trading" / "playbooks" / "premium_entries.md",
     ROOT / "flint" / "memory" / "trading" / "playbooks" / "orb_execution.md",
 ]
+JUDGE_EVIDENCE_BUDGET_BYTES = 20_000
+JUDGE_MAXIMUM_OUTPUT_TOKENS = 768
 
 
 def utc_now() -> str:
@@ -57,6 +63,10 @@ class MissionRuntime:
         execution_engine: Any | None = None,
         model_router: ModelRouter | None = None,
         runtime_dispatcher: RuntimeDispatcher | None = None,
+        capability_resolver: CapabilityResolver | None = None,
+        flint_retrieval: FlintRetrieval | None = None,
+        mission_lifecycle: MissionLifecycle | None = None,
+        recover_on_startup: bool = True,
     ):
         self.memory_dir = Path(memory_dir)
         self.seats_path = Path(seats_path)
@@ -64,6 +74,15 @@ class MissionRuntime:
         self.execution_engine = execution_engine
         self.model_router = model_router or (ModelRouter(execution_engine=execution_engine) if execution_engine else None)
         self.runtime_dispatcher = runtime_dispatcher or RuntimeDispatcher(model_router=self.model_router)
+        self.verification_contract = self.runtime_dispatcher.verification_contract
+        self.capability_resolver = capability_resolver or CapabilityResolver(
+            root=ROOT,
+            runtime_dispatcher=self.runtime_dispatcher,
+        )
+        self.flint_retrieval = flint_retrieval or FlintRetrieval(self.memory_dir.parent)
+        self.runtime_dispatcher.flint_retrieval = self.flint_retrieval
+        self.mission_lifecycle = mission_lifecycle or MissionLifecycle(self.memory_dir)
+        self.recovered_missions = self.mission_lifecycle.recover_incomplete() if recover_on_startup else []
 
     @classmethod
     def load(cls) -> "MissionRuntime":
@@ -92,6 +111,7 @@ class MissionRuntime:
             execution_engine=execution_engine,
             model_router=model_router,
             runtime_dispatcher=runtime_dispatcher,
+            capability_resolver=CapabilityResolver(root=ROOT, runtime_dispatcher=runtime_dispatcher),
         )
 
     def create_mission(self, user_goal: str) -> dict[str, Any]:
@@ -99,7 +119,7 @@ class MissionRuntime:
         if not goal:
             raise ValueError("user_goal is required")
         mission_id = f"{slugify(goal)}-{uuid.uuid4().hex[:8]}"
-        return {
+        mission = {
             "id": mission_id,
             "user_goal": goal,
             "status": "created",
@@ -114,16 +134,29 @@ class MissionRuntime:
             "final_answer": "",
             "verified_response": "",
             "reality_context": None,
-            "progress_events": [self._event("mission.created", "Mission accepted by FusionDesk.")],
+            "reality_context_is_audit": False,
+            "capability_resolution": None,
+            "progress_events": [
+                self._event("command.received", "Executive command received."),
+                self._event("mission.created", "Mission accepted by FusionDesk."),
+            ],
             "results": [],
             "approvals_required": False,
             "memory_path": None,
         }
+        return self.mission_lifecycle.initialize(mission)
 
     def decompose_mission(self, mission: dict[str, Any]) -> list[dict[str, Any]]:
         goal = str(mission.get("user_goal") or "").strip()
         if not goal:
             raise ValueError("mission.user_goal is required")
+
+        if mission.get("current_state") == MissionState.CREATED.value:
+            self.mission_lifecycle.transition(
+                mission,
+                MissionState.PLANNING,
+                next_action="decompose mission and collect Reality Context",
+            )
 
         lowered = goal.casefold()
         mission_type = self.classify_mission(goal)
@@ -136,6 +169,7 @@ class MissionRuntime:
             mission["knowledge_sources"] = [str(path.relative_to(ROOT)) for path in DEFAULT_TRADING_KNOWLEDGE_PATHS if path.exists()]
         mission["status"] = "decomposed"
         mission.setdefault("progress_events", []).append(self._event("workflow.generated", f"Generated {len(tasks)} mission tasks."))
+        self.mission_lifecycle.persist(mission)
         return tasks
 
     def classify_mission(self, user_goal: str) -> str:
@@ -209,12 +243,16 @@ class MissionRuntime:
         if not self.seat_engine:
             return self._fallback_seat_plan(mission, "SeatAssignmentEngine is not connected")
         try:
-            return self.seat_engine.assign(task=mission["user_goal"])
+            resolution = mission.get("capability_resolution") or {}
+            return self.seat_engine.assign(
+                task=mission["user_goal"],
+                connector_requirements=list(resolution.get("required_connectors") or []),
+            )
         except Exception as exc:
             return self._fallback_seat_plan(mission, f"SeatAssignmentEngine failed: {exc}")
 
     def execute_mission(self, mission: dict[str, Any], seat_plan: dict[str, Any]) -> dict[str, Any]:
-        workflow_steps = self._build_runtime_steps(mission, seat_plan)
+        workflow_steps = mission.get("runtime_steps") or self._build_runtime_steps(mission, seat_plan)
         mission["runtime_steps"] = workflow_steps
         mission.setdefault("progress_events", []).append(
             self._event("workflow.generated", f"Generated {len(workflow_steps)} runtime steps.")
@@ -234,8 +272,49 @@ class MissionRuntime:
         primary_judge_execution: dict[str, Any] | None = None
         judge_soft_fallback_used = False
         judge_warnings: list[str] = []
+        for saved_step in workflow_steps:
+            if not self._step_is_verified_complete(saved_step):
+                continue
+            if saved_step.get("step_type") == "model_call":
+                draft_execution = self._execution_from_runtime_step(saved_step)
+            elif saved_step.get("step_type") == "judge":
+                judge_execution = self._execution_from_runtime_step(saved_step)
+                primary_judge_execution = judge_execution
         try:
             for index, step in enumerate(workflow_steps):
+                control_state = self.mission_lifecycle.refresh_control_state(mission)
+                if control_state in {MissionState.CANCELLED, MissionState.PAUSED}:
+                    return {
+                        "ok": False,
+                        "message": f"Mission execution stopped in {control_state.value} state.",
+                        "answer": "",
+                        "mode": "mission_lifecycle",
+                        "execution": {
+                            "connector": "mission_lifecycle",
+                            "model": None,
+                            "attempts": [],
+                            "lifecycle_stopped": True,
+                            "state": control_state.value,
+                            "runtime_steps": mission.get("runtime_steps") or workflow_steps,
+                        },
+                    }
+                if self._step_is_verified_complete(step):
+                    mission.setdefault("progress_events", []).append(
+                        self._event(
+                            "step.resumed.skip",
+                            f"Skipped already verified step {step.get('step_id')}.",
+                            step_id=step.get("step_id"),
+                        )
+                    )
+                    continue
+                if mission.get("current_state") != MissionState.EXECUTING.value:
+                    self.mission_lifecycle.transition(
+                        mission,
+                        MissionState.EXECUTING,
+                        next_action=f"execute step {step.get('step_id')}",
+                        reason="Mission execution resumed from durable checkpoint.",
+                    )
+                self.mission_lifecycle.checkpoint_before_step(mission, index)
                 mission.setdefault("progress_events", []).append(self._event("step.started", f"Started {step['step_id']}.", step_id=step["step_id"]))
                 mission.setdefault("progress_events", []).append(
                     self._event("runtime.called", f"Calling {step['runtime']} for {step['step_id']}.", step_id=step["step_id"])
@@ -244,10 +323,18 @@ class MissionRuntime:
                     judge_model = self._judge_model_for_mission(mission, seat_plan)
                     judge_plan = self._judge_plan(mission, seat_plan, judge_model)
                     step["inputs"]["seat_plan"] = judge_plan
-                    step["inputs"]["memory_context"] = {"recap": self._judge_context(mission, draft_execution or self._draft_from_steps(mission))}
+                    judge_context, judge_evidence = self._bounded_judge_context(
+                        mission,
+                        draft_execution or self._draft_from_steps(mission),
+                    )
+                    step["inputs"]["memory_context"] = {"recap": judge_context}
+                    step["inputs"]["judge_evidence"] = judge_evidence
+                    mission.setdefault("progress_events", []).append(self._event("judge.running", "Judge verification is running.", step_id=step["step_id"]))
                     mission.setdefault("progress_events", []).append(self._event("judge.started", "Judge arbitration started.", step_id=step["step_id"]))
                     primary_step = self.runtime_dispatcher.dispatch(step, mission=mission, seat_plan=judge_plan)
+                    self._record_verification_events(mission, primary_step)
                     workflow_steps[index] = primary_step
+                    self.mission_lifecycle.checkpoint_after_step(mission, index, primary_step)
                     completed_steps.append(primary_step)
                     primary_judge_execution = self._execution_from_runtime_step(primary_step)
                     judge_execution = primary_judge_execution
@@ -257,11 +344,16 @@ class MissionRuntime:
                         judge_warnings.append(f"Judge soft refusal detected from {primary_model}")
                         fallback_judge_plan = self._judge_plan(mission, seat_plan, judge_model, include_primary=False)
                         fallback_step = {**step, "step_id": f"{step['step_id']}-fallback", "inputs": {**step["inputs"], "seat_plan": fallback_judge_plan}}
-                        fallback_step["inputs"]["memory_context"] = {"recap": self._judge_context(mission, draft_execution or self._draft_from_steps(mission))}
+                        fallback_step["inputs"]["memory_context"] = {"recap": judge_context}
+                        fallback_step["inputs"]["judge_evidence"] = judge_evidence
+                        workflow_steps[index] = fallback_step
+                        self.mission_lifecycle.checkpoint_before_step(mission, index)
                         fallback_result = self.runtime_dispatcher.dispatch(fallback_step, mission=mission, seat_plan=fallback_judge_plan)
+                        self._record_verification_events(mission, fallback_result)
                         completed_steps.append(fallback_result)
                         judge_execution = self._execution_from_runtime_step(fallback_result)
                         workflow_steps[index] = fallback_result
+                        self.mission_lifecycle.checkpoint_after_step(mission, index, fallback_result)
                     mission.setdefault("progress_events", []).append(self._event("judge.completed", "Judge arbitration completed.", step_id=workflow_steps[index]["step_id"]))
                 else:
                     if step["step_type"] == "model_call":
@@ -269,14 +361,49 @@ class MissionRuntime:
                         if previous_content:
                             step["inputs"]["prompt"] = f"{step['inputs'].get('prompt', mission['user_goal'])}\n\nArtifact content:\n{previous_content}"
                             step["inputs"]["memory_context"] = {"recap": previous_content}
+                        research_context = self._latest_research_context(workflow_steps[:index])
+                        if research_context:
+                            step["inputs"]["prompt"] = (
+                                f"{step['inputs'].get('prompt', mission['user_goal'])}\n\n"
+                                "Verified public-source research context:\n"
+                                f"{research_context}"
+                            )
+                            step["inputs"]["memory_context"] = {
+                                **dict(step["inputs"].get("memory_context") or {}),
+                                "verified_research": research_context,
+                            }
                     if step["step_type"] == "file_create" and step["inputs"].get("content_from_step"):
                         source_step_id = str(step["inputs"]["content_from_step"])
                         content = self._step_output_text(workflow_steps[:index], source_step_id)
                         if not content:
                             raise RuntimeError(f"file_create failed: no content returned by {source_step_id}")
                         step["inputs"]["content"] = content
+                    if step["step_type"] == "memory_save" and step["inputs"].get("content_from_step"):
+                        source_step_id = str(step["inputs"]["content_from_step"])
+                        source_step = next((item for item in workflow_steps[:index] if item.get("step_id") == source_step_id), None)
+                        if not source_step or source_step.get("status") != "completed":
+                            raise RuntimeError(f"memory_save failed: no completed source returned by {source_step_id}")
+                        step["inputs"]["content"] = {
+                            "mission_id": mission.get("id"),
+                            "source_step": source_step_id,
+                            "output": redact_secrets(source_step.get("output")),
+                            "proof": redact_secrets(source_step.get("proof")),
+                        }
+                    if step["step_type"] == "coding_operation" and step["inputs"].get("patch_id_from_step"):
+                        source_step_id = str(step["inputs"].pop("patch_id_from_step"))
+                        source_step = next((item for item in workflow_steps[:index] if item.get("step_id") == source_step_id), None)
+                        patch = ((source_step or {}).get("output") or {}).get("patch") or {}
+                        patch_id = patch.get("patch_id") if isinstance(patch, dict) else None
+                        if not patch_id:
+                            raise RuntimeError(f"coding.patch.apply failed: no proposed patch returned by {source_step_id}")
+                        step["inputs"]["patch_id"] = patch_id
                     dispatched = self.runtime_dispatcher.dispatch(step, mission=mission, seat_plan=seat_plan)
+                    self._record_verification_events(mission, dispatched)
+                    self._record_research_events(mission, dispatched)
+                    self._record_browser_events(mission, dispatched)
+                    self._record_coding_events(mission, dispatched)
                     workflow_steps[index] = dispatched
+                    self.mission_lifecycle.checkpoint_after_step(mission, index, dispatched)
                     completed_steps.append(dispatched)
                     if step["step_type"] == "model_call":
                         draft_execution = self._execution_from_runtime_step(dispatched)
@@ -285,15 +412,50 @@ class MissionRuntime:
                             self._event("artifact.created", f"Created artifact for {step['step_id']}.", step_id=step["step_id"])
                         )
                 if workflow_steps[index].get("status") == "waiting_for_approval":
+                    mission.setdefault("progress_events", []).append(
+                        self._event(
+                            "approval.required",
+                            workflow_steps[index].get("error") or "Human approval is required.",
+                            step_id=workflow_steps[index].get("step_id"),
+                            approval_type=(workflow_steps[index].get("proof") or {}).get("approval_type"),
+                        )
+                    )
                     return {
                         "ok": False,
                         "message": workflow_steps[index].get("error") or "Mission step is waiting for approval.",
                         "answer": "",
                         "mode": "runtime_dispatcher",
                         "runtime_steps": workflow_steps,
-                        "execution": {"connector": workflow_steps[index].get("runtime"), "model": None, "attempts": [], "waiting_for_approval": True},
+                        "execution": {
+                            "connector": workflow_steps[index].get("runtime"),
+                            "model": None,
+                            "attempts": [],
+                            "waiting_for_approval": True,
+                            "runtime_steps": workflow_steps,
+                        },
                     }
                 if workflow_steps[index].get("status") != "completed":
+                    self._run_coding_failure_cleanup(
+                        mission,
+                        workflow_steps,
+                        failed_index=index,
+                        seat_plan=seat_plan,
+                    )
+                    if mission.get("current_state") != MissionState.FAILED.value:
+                        mission.setdefault("failures", []).append(
+                            {
+                                "type": "runtime_step_failed",
+                                "step_id": workflow_steps[index].get("step_id"),
+                                "reason": workflow_steps[index].get("error") or "Runtime step failed.",
+                                "at": utc_now(),
+                            }
+                        )
+                        self.mission_lifecycle.transition(
+                            mission,
+                            MissionState.FAILED,
+                            next_action="inspect failure and recover or cancel",
+                            reason=workflow_steps[index].get("error") or "Runtime step failed.",
+                        )
                     mission.setdefault("progress_events", []).append(
                         self._event("mission.failed", f"Runtime step failed: {workflow_steps[index].get('error')}", step_id=workflow_steps[index].get("step_id"))
                     )
@@ -303,7 +465,13 @@ class MissionRuntime:
                         "answer": "",
                         "mode": "runtime_dispatcher",
                         "runtime_steps": workflow_steps,
-                        "execution": {"connector": workflow_steps[index].get("runtime"), "model": None, "attempts": [], "error": workflow_steps[index].get("error")},
+                        "execution": {
+                            "connector": workflow_steps[index].get("runtime"),
+                            "model": None,
+                            "attempts": [],
+                            "error": workflow_steps[index].get("error"),
+                            "runtime_steps": workflow_steps,
+                        },
                     }
                 mission.setdefault("progress_events", []).append(
                     self._event("step.completed", f"Completed {workflow_steps[index]['step_id']}.", step_id=workflow_steps[index]["step_id"])
@@ -311,6 +479,11 @@ class MissionRuntime:
 
             if judge_execution is None:
                 raise RuntimeError("Mission completed without judge arbitration.")
+            self.mission_lifecycle.transition(
+                mission,
+                MissionState.VERIFYING,
+                next_action="aggregate verification evidence and persist Flint memory",
+            )
             draft_execution = draft_execution or self._draft_from_steps(mission)
             primary_judge_execution = primary_judge_execution or judge_execution
             if self._judge_output_unusable(judge_execution):
@@ -324,6 +497,8 @@ class MissionRuntime:
             judge_fallback_used = judge_soft_fallback_used or bool(judge_details.get("fallback_used")) or (
                 bool(judge_model_used) and judge_model_used != "anthropic/claude-fable-5"
             )
+            draft_fallback_reason = self._model_fallback_reason(draft_details)
+            judge_fallback_reason = "; ".join(judge_warnings) or self._model_fallback_reason(judge_details)
             warnings = list(seat_plan.get("warnings") or []) + judge_warnings
             if judge_fallback_used:
                 warnings.append(f"Judge fallback used: {judge_model_used or 'unknown model'}")
@@ -345,24 +520,87 @@ class MissionRuntime:
                     + ([] if judge_execution is primary_judge_execution else judge_details.get("attempts", [])),
                     "fallback_used": bool(draft_details.get("fallback_used")) or judge_soft_fallback_used or bool(judge_details.get("fallback_used")),
                     "draft_model_requested": draft_model_requested,
+                    "draft_fallback_reason": draft_fallback_reason,
                     "judge_model_requested": judge_model,
                     "draft_model_used": draft_model_used,
                     "judge_model_used": judge_model_used,
                     "judge_enabled": True,
                     "judge_fallback_used": judge_fallback_used,
+                    "judge_fallback_reason": judge_fallback_reason,
                     "judge_error": judge_execution.get("message") if not judge_execution.get("ok") else "",
                     "warnings": warnings,
                 },
             }
         except Exception as exc:
             mission.setdefault("progress_events", []).append(self._event("mission.failed", f"Mission execution failed: {exc}"))
+            mission.setdefault("failures", []).append(
+                {"type": "mission_execution_exception", "reason": str(exc), "at": utc_now()}
+            )
+            if mission.get("current_state") not in {MissionState.FAILED.value, MissionState.CANCELLED.value}:
+                self.mission_lifecycle.transition(
+                    mission,
+                    MissionState.FAILED,
+                    next_action="inspect failure and recover or cancel",
+                    reason=str(exc),
+                )
             return {
                 "ok": False,
                 "message": f"Mission execution failed: {exc}",
                 "answer": "",
                 "mode": "runtime_dispatcher",
-                "execution": {"connector": "runtime_dispatcher", "model": None, "attempts": [], "error": str(exc)},
+                "execution": {
+                    "connector": "runtime_dispatcher",
+                    "model": None,
+                    "attempts": [],
+                    "error": str(exc),
+                    "runtime_steps": workflow_steps,
+                },
             }
+
+    def _run_coding_failure_cleanup(
+        self,
+        mission: dict[str, Any],
+        workflow_steps: list[dict[str, Any]],
+        *,
+        failed_index: int,
+        seat_plan: dict[str, Any],
+    ) -> None:
+        """Run only the precompiled rollback/inspect/close tail after coding failure."""
+
+        patch_applied = any(
+            step.get("capability_id") == "coding.patch.apply" and step.get("status") == "completed"
+            for step in workflow_steps[:failed_index]
+        )
+        if not patch_applied:
+            return
+        cleanup_operations = {"coding.rollback", "coding.inspect", "coding.workspace.close"}
+        mission.setdefault("progress_events", []).append(
+            self._event("coding.cleanup.started", "Coding failure cleanup started.")
+        )
+        rollback_seen = False
+        for cleanup_index in range(failed_index + 1, len(workflow_steps)):
+            step = workflow_steps[cleanup_index]
+            inputs = step.get("inputs") if isinstance(step.get("inputs"), dict) else {}
+            operation = str(inputs.get("operation") or "")
+            if step.get("step_type") != "coding_operation" or operation not in cleanup_operations:
+                continue
+            if operation == "coding.inspect" and not rollback_seen:
+                continue
+            self.mission_lifecycle.checkpoint_before_step(mission, cleanup_index)
+            dispatched = self.runtime_dispatcher.dispatch(step, mission=mission, seat_plan=seat_plan)
+            self._record_verification_events(mission, dispatched)
+            self._record_coding_events(mission, dispatched)
+            workflow_steps[cleanup_index] = dispatched
+            self.mission_lifecycle.checkpoint_after_step(mission, cleanup_index, dispatched)
+            if operation == "coding.rollback":
+                rollback_seen = True
+        mission.setdefault("progress_events", []).append(
+            self._event(
+                "coding.cleanup.completed",
+                "Coding failure cleanup completed through the canonical dispatcher.",
+                rollback_seen=rollback_seen,
+            )
+        )
 
     def execute_task(self, task: dict[str, Any], mission_execution: dict[str, Any] | None = None) -> dict[str, Any]:
         seat = str(task.get("seat") or self._route_seat(task))
@@ -375,21 +613,37 @@ class MissionRuntime:
             model_key=str(task.get("model_key") or ""),
             mission_execution=mission_execution or {},
         )
-        task["status"] = "complete"
+        task["status"] = "complete" if (mission_execution or {}).get("ok") else "failed"
         task["output"] = output
         return task
 
-    def verify_task(self, task_result: dict[str, Any]) -> dict[str, Any]:
-        task_result["verification_status"] = "verified" if task_result.get("status") == "complete" and task_result.get("output") else "failed"
+    def verify_task(
+        self,
+        task_result: dict[str, Any],
+        verification: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        state = str((verification or {}).get("state") or VerificationState.UNVERIFIABLE.value)
+        task_result["verification"] = verification or {
+            "state": VerificationState.UNVERIFIABLE.value,
+            "failure_reasons": [{"code": "missing_evidence", "message": "No execution verification was supplied."}],
+        }
+        task_result["verification_status"] = (
+            "verified"
+            if task_result.get("status") == "complete" and state == VerificationState.VERIFIED.value
+            else "failed"
+        )
         return task_result
 
     def save_mission_memory(self, mission_result: dict[str, Any]) -> str:
-        self.memory_dir.mkdir(parents=True, exist_ok=True)
         mission_id = str(mission_result.get("id") or f"mission-{uuid.uuid4().hex[:8]}")
-        path = Path(mission_result["memory_path"]) if mission_result.get("memory_path") else self.memory_dir / f"{mission_timestamp()}-{mission_id}.json"
+        path = Path(
+            mission_result.get("memory_path")
+            or mission_result.get("memory_reference")
+            or self.mission_lifecycle.path_for(mission_id)
+        )
         mission_result["memory_path"] = str(path)
-        path.write_text(json.dumps(mission_result, indent=2, sort_keys=True) + "\n")
-        return str(path)
+        mission_result["memory_reference"] = str(path)
+        return self.mission_lifecycle.persist(mission_result)
 
     def run_mission(self, user_goal: str) -> dict[str, Any]:
         raise RuntimeError(
@@ -412,7 +666,56 @@ class MissionRuntime:
                     collector_failures=reality_context.get("collector_failures", []),
                 )
             )
+        mission.setdefault("progress_events", []).append(
+            self._event("memory.retrieval.started", "Searching trusted Flint memory before planning.")
+        )
+        retrieved_memory = self.flint_retrieval.context_for(mission["user_goal"], limit=5)
+        mission["retrieved_memory"] = retrieved_memory
+        mission.setdefault("progress_events", []).extend(retrieved_memory.get("events") or [])
+        self.mission_lifecycle.persist(mission)
         tasks = self.decompose_mission(mission)
+        self.mission_lifecycle.transition(
+            mission,
+            MissionState.RESOLVING_CAPABILITIES,
+            next_action="resolve required capabilities and assign seats",
+        )
+        mission.setdefault("progress_events", []).append(
+            self._event("capability.resolving", "Resolving mission intent against registered capabilities.")
+        )
+        capability_resolution = self.capability_resolver.resolve(
+            mission["user_goal"],
+            reality_context=mission.get("reality_context"),
+        )
+        mission["capability_resolution"] = capability_resolution
+        mission["capabilities_required"] = [
+            str(item.get("requirement_id") or item.get("name") or "unknown")
+            for item in capability_resolution.get("required_capabilities") or []
+        ]
+        mission["capabilities_selected"] = [
+            str(item.get("selected_capability"))
+            for item in capability_resolution.get("available_paths") or []
+            if item.get("selected_capability")
+        ]
+        unavailable = capability_resolution.get("unavailable_capabilities") or []
+        mission["dependencies"] = {
+            "capability": [
+                str(item.get("requirement_id") or item.get("requirement_name") or "unknown")
+                for item in unavailable
+            ],
+            "credential": [
+                credential
+                for item in unavailable
+                for candidate in item.get("candidates") or []
+                for credential in candidate.get("missing_credentials") or []
+            ],
+            "approval": [
+                path.get("selected_capability")
+                for path in capability_resolution.get("available_paths") or []
+                if (path.get("contract") or {}).get("approval_required")
+            ],
+            "external_result": [],
+        }
+        mission.setdefault("progress_events", []).extend(capability_resolution.get("events") or [])
         mission["assigned_seats"] = self.assign_tasks(tasks)
         mission.setdefault("progress_events", []).append(self._event("seat.assigned", "Assigned mission tasks to seats."))
         seat_plan = self.assign_mission_seats(mission)
@@ -422,19 +725,108 @@ class MissionRuntime:
         mission.setdefault("progress_events", []).append(
             self._event("seat.assigned", f"Selected skill {seat_plan.get('selected_skill', 'unknown')}.")
         )
+        capability_resolution["selected_skill"] = seat_plan.get("selected_skill")
+        capability_resolution["connectors"] = list(seat_plan.get("connectors") or [])
+        resolution_event_count = len(capability_resolution.get("events") or [])
+        if capability_resolution.get("unavailable_capabilities"):
+            runtime_steps = [
+                self.capability_resolver.unavailable_step(
+                    step_id=f"step-{index:02d}",
+                    contract=(item.get("candidates") or [{}])[0],
+                    requirement_name=str(item.get("requirement_name") or item.get("requirement_id") or "capability"),
+                )
+                for index, item in enumerate(capability_resolution["unavailable_capabilities"], start=1)
+            ]
+        else:
+            runtime_steps = self._build_runtime_steps(mission, seat_plan)
+        runtime_steps = self.capability_resolver.bind_runtime_steps(
+            runtime_steps,
+            capability_resolution,
+            reality_context=mission.get("reality_context"),
+        )
+        mission.setdefault("progress_events", []).extend((capability_resolution.get("events") or [])[resolution_event_count:])
+        mission["runtime_steps"] = runtime_steps
+        capability_resolution["runtime_steps"] = [
+            {
+                "step_id": step.get("step_id"),
+                "step_type": step.get("step_type"),
+                "capability_id": step.get("capability_id"),
+                "runtime": step.get("runtime"),
+                "approval_required": bool((step.get("capability_contract") or {}).get("approval_required")),
+            }
+            for step in runtime_steps
+        ]
         mission["approvals_required"] = mission.get("mission_type") == SELF_IMPROVEMENT or any(
             task.get("seat") in {"TradeMaster", "Automation Lab"} for task in tasks
         )
+        self.mission_lifecycle.transition(
+            mission,
+            MissionState.EXECUTING,
+            next_action="execute first unresolved runtime step",
+        )
+        mission.setdefault("progress_events", []).append(self._event("execution.started", "RuntimeDispatcher execution started."))
         mission_execution = self.execute_mission(mission, seat_plan)
+        if (mission_execution.get("execution") or {}).get("waiting_for_approval"):
+            return self._persist_waiting_mission(mission, mission_execution, started)
+        if (mission_execution.get("execution") or {}).get("lifecycle_stopped"):
+            self.save_mission_memory(mission)
+            return mission
+        return self._finalize_mission_execution(mission, mission_execution, started)
+
+    def _persist_waiting_mission(
+        self,
+        mission: dict[str, Any],
+        mission_execution: dict[str, Any],
+        started: float,
+    ) -> dict[str, Any]:
+        mission["execution"] = mission_execution.get("execution", mission_execution)
+        mission["approvals_required"] = True
+        mission["final_answer"] = mission_execution.get("answer") or mission_execution.get("message") or ""
+        runtime_verification = self._aggregate_verifications(
+            [
+                step.get("verification")
+                for step in (mission.get("execution") or {}).get("runtime_steps", mission.get("runtime_steps") or [])
+                if step.get("verification")
+            ]
+        )
+        mission["runtime_verification"] = runtime_verification
+        mission["verification_status"] = runtime_verification
+        mission["verified_response"] = ""
+        mission["elapsed_ms"] = round((time.perf_counter() - started) * 1000, 2)
+        self.save_mission_memory(mission)
+        return mission
+
+    def _finalize_mission_execution(
+        self,
+        mission: dict[str, Any],
+        mission_execution: dict[str, Any],
+        started: float,
+    ) -> dict[str, Any]:
         mission["execution"] = mission_execution.get("execution", mission_execution)
         mission["final_answer"] = mission_execution.get("answer") or mission_execution.get("message") or ""
-        mission["verified_response"] = mission["final_answer"]
+        runtime_verification = self._aggregate_verifications(
+            [
+                step.get("verification")
+                for step in (mission.get("execution") or {}).get("runtime_steps", mission.get("runtime_steps") or [])
+                if step.get("verification")
+            ]
+        )
+        mission["runtime_verification"] = runtime_verification
+        mission["verified_response"] = (
+            mission["final_answer"]
+            if mission_execution.get("ok") and runtime_verification["state"] == VerificationState.VERIFIED.value
+            else ""
+        )
         mission.setdefault("progress_events", []).append(
-            self._event("step.completed", "Execution engine returned a mission result." if mission_execution.get("ok") else "Execution needs review.")
+            self._event(
+                "execution.completed" if mission_execution.get("ok") else "execution.failed",
+                "Execution engine returned a mission result." if mission_execution.get("ok") else "Execution needs review.",
+            )
         )
         results = []
+        tasks = mission.get("tasks") or []
         for task in tasks:
-            result = self.verify_task(self.execute_task(task, mission_execution))
+            result = self.verify_task(self.execute_task(task, mission_execution), runtime_verification)
             results.append(
                 {
                     "task_id": result["id"],
@@ -443,17 +835,16 @@ class MissionRuntime:
                     "model_key": result["model_key"],
                     "status": result["status"],
                     "verification_status": result["verification_status"],
+                    "verification": result["verification"],
                     "output": result["output"],
                 }
             )
         mission["tasks"] = tasks
         mission["results"] = results
-        verified = all(item["verification_status"] == "verified" for item in results)
-        mission["status"] = "complete" if verified and mission_execution.get("ok") else "needs_review"
         if mission.get("mission_type") == SELF_IMPROVEMENT:
-            mission["verified_response"] = self._self_improvement_ticket(mission)
-            mission["final_answer"] = mission["verified_response"]
-        mission.setdefault("progress_events", []).append(self._event("mission.completed" if mission["status"] == "complete" else "mission.failed", f"Mission status: {mission['status']}."))
+            mission["final_answer"] = self._self_improvement_ticket(mission)
+            if mission["verified_response"]:
+                mission["verified_response"] = mission["final_answer"]
         saved_path = self.save_mission_memory(mission)
         mission.setdefault("progress_events", []).append(self._event("memory.saved", "Mission memory saved.", path=saved_path))
         recalled = self.recall_mission_memory(mission["id"])
@@ -465,13 +856,196 @@ class MissionRuntime:
                 path=recalled.get("path"),
             )
         )
+        flint_verifications = self._verify_flint_memory(mission, saved_path, recalled)
+        mission["flint_verification"] = self._aggregate_verifications(flint_verifications)
+        mission["verification"] = self._aggregate_verifications(
+            [runtime_verification, *flint_verifications]
+        )
+        mission["verification_status"] = {
+            "state": mission["verification"]["state"],
+            "verified_at": mission["verification"].get("verified_at"),
+            "confidence": mission["verification"].get("confidence"),
+        }
+        mission.setdefault("evidence", []).extend(
+            {
+                "capability_used": item.get("capability_used"),
+                "verification_state": item.get("state"),
+                "runtime_used": item.get("runtime_used"),
+                "recorded_at": item.get("verified_at"),
+            }
+            for item in flint_verifications
+        )
+        verified = all(item["verification_status"] == "verified" for item in results)
+        is_complete = (
+            verified
+            and mission_execution.get("ok")
+            and mission["verification"]["state"] == VerificationState.VERIFIED.value
+        )
+        if is_complete:
+            if mission.get("current_state") != MissionState.COMPLETED.value:
+                self.mission_lifecycle.transition(
+                    mission,
+                    MissionState.COMPLETED,
+                    next_action="none",
+                    reason="All runtime and Flint evidence verified.",
+                )
+            mission["verified_response"] = mission["final_answer"]
+        else:
+            mission["verified_response"] = ""
+            if mission.get("current_state") != MissionState.FAILED.value:
+                mission.setdefault("failures", []).append(
+                    {
+                        "type": "verification_failed",
+                        "reason": f"Mission verification state is {mission['verification']['state']}.",
+                        "at": utc_now(),
+                    }
+                )
+                self.mission_lifecycle.transition(
+                    mission,
+                    MissionState.FAILED,
+                    next_action="inspect verification evidence and recover or cancel",
+                    reason=f"Mission verification state is {mission['verification']['state']}.",
+                )
         mission["elapsed_ms"] = round((time.perf_counter() - started) * 1000, 2)
         mission["proof"] = self._mission_proof(mission, mission_execution)
         if mission.get("mission_type") == SELF_IMPROVEMENT:
             mission["final_answer"] = self._self_improvement_ticket(mission)
         else:
             mission["final_answer"] = self._final_proof_report(mission)
+        mission.setdefault("progress_events", []).append(
+            self._event(
+                "response.ready" if is_complete else "response.requires_review",
+                "Verified UI response is ready." if is_complete else "Response is blocked pending verified evidence or review.",
+            )
+        )
+        if is_complete:
+            try:
+                mission["research_memory"] = self._index_verified_research(mission)
+                mission.setdefault("proof", {})["research_memory"] = redact_secrets(mission["research_memory"])
+                indexed = self.flint_retrieval.index_mission(mission)
+                mission["semantic_memory"] = {
+                    "record_id": indexed["record"]["record_id"],
+                    "trusted": indexed["record"]["trusted"],
+                    "conflicts": [item["record_id"] for item in indexed["conflicts"]],
+                }
+                mission.setdefault("progress_events", []).append(
+                    self._event(
+                        "memory.indexed",
+                        "Verified mission result indexed for trusted Flint retrieval.",
+                        record_id=indexed["record"]["record_id"],
+                    )
+                )
+            except Exception as exc:
+                mission["semantic_memory"] = {"trusted": False, "error": str(exc)}
+                mission.setdefault("failures", []).append(
+                    {"type": "semantic_memory_index_failed", "reason": str(exc), "at": utc_now()}
+                )
+                mission.setdefault("progress_events", []).append(
+                    self._event("memory.index.failed", f"Verified memory indexing failed: {exc}")
+                )
         self.save_mission_memory(mission)
+        return mission
+
+    def approve_mission(self, mission_id: str, *, approved_by: str) -> dict[str, Any]:
+        mission = self._require_mission(mission_id)
+        self.mission_lifecycle.grant_approval(mission, approved_by=approved_by)
+        return self.resume_mission(mission_id)
+
+    def reject_mission_approval(
+        self,
+        mission_id: str,
+        *,
+        rejected_by: str,
+        reason: str,
+    ) -> dict[str, Any]:
+        mission = self._require_mission(mission_id)
+        self.mission_lifecycle.reject_approval(
+            mission,
+            rejected_by=rejected_by,
+            reason=reason,
+        )
+        return mission
+
+    def resume_mission(self, mission_id: str) -> dict[str, Any]:
+        mission = self._require_mission(mission_id)
+        state = MissionState(str(mission.get("current_state")))
+        if state is MissionState.COMPLETED:
+            raise ValueError("Completed missions cannot be resumed.")
+        if state is MissionState.CANCELLED:
+            raise ValueError("Cancelled missions cannot be resumed.")
+        if state is MissionState.WAITING_FOR_APPROVAL:
+            raise ValueError("Mission requires an explicit approval decision before resume.")
+        if state is MissionState.FAILED:
+            mission = self.mission_lifecycle.recover(mission)
+            state = MissionState(str(mission.get("current_state")))
+        if state is MissionState.RECOVERING and mission.get("recovery_decision") == "fail_safely":
+            return mission
+        if state in {MissionState.PAUSED, MissionState.RECOVERING}:
+            self.mission_lifecycle.transition(
+                mission,
+                MissionState.EXECUTING,
+                next_action="resume first unresolved runtime step",
+                reason="User or recovery process resumed the mission.",
+            )
+        elif state is not MissionState.EXECUTING:
+            raise ValueError(f"Mission cannot resume from state {state.value}.")
+        mission.setdefault("progress_events", []).append(
+            self._event(
+                "mission.resumed",
+                f"Mission resumed at {(mission.get('resume_point') or {}).get('step_id') or 'verification'}.",
+            )
+        )
+        self.mission_lifecycle.persist(mission)
+        started = time.perf_counter()
+        mission_execution = self.execute_mission(mission, mission.get("seat_plan") or {})
+        if (mission_execution.get("execution") or {}).get("waiting_for_approval"):
+            return self._persist_waiting_mission(mission, mission_execution, started)
+        if (mission_execution.get("execution") or {}).get("lifecycle_stopped"):
+            self.save_mission_memory(mission)
+            return mission
+        return self._finalize_mission_execution(mission, mission_execution, started)
+
+    def pause_mission(self, mission_id: str, *, reason: str) -> dict[str, Any]:
+        mission = self._require_mission(mission_id)
+        return self.mission_lifecycle.pause(mission, reason=reason)
+
+    def cancel_mission(
+        self,
+        mission_id: str,
+        *,
+        reason: str,
+        cancellation_type: str = "user",
+    ) -> dict[str, Any]:
+        mission = self._require_mission(mission_id)
+        return self.mission_lifecycle.cancel(
+            mission,
+            reason=reason,
+            cancellation_type=cancellation_type,
+        )
+
+    def recover_mission(self, mission_id: str, *, resume: bool = False) -> dict[str, Any]:
+        mission = self._require_mission(mission_id)
+        recovered = self.mission_lifecycle.recover(mission)
+        if resume and recovered.get("recovery_decision") in {"resume", "verify"}:
+            return self.resume_mission(mission_id)
+        return recovered
+
+    def recover_incomplete_missions(self, *, resume: bool = False) -> list[dict[str, Any]]:
+        recovered = self.mission_lifecycle.recover_incomplete()
+        if not resume:
+            return recovered
+        output = []
+        for mission in recovered:
+            if mission.get("recovery_decision") in {"resume", "verify"}:
+                output.append(self.resume_mission(str(mission.get("id"))))
+            else:
+                output.append(mission)
+        return output
+
+    def _require_mission(self, mission_id: str) -> dict[str, Any]:
+        mission = self.get_mission(mission_id)
+        if not mission:
+            raise KeyError(f"Mission not found: {mission_id}")
         return mission
 
     def recall_mission_memory(self, mission_id: str) -> dict[str, Any]:
@@ -515,13 +1089,7 @@ class MissionRuntime:
 
     def get_mission(self, mission_id: str) -> dict[str, Any] | None:
         target = str(mission_id or "").strip()
-        if not target or not self.memory_dir.exists():
-            return None
-        for path in sorted(self.memory_dir.glob("*.json"), reverse=True):
-            mission = self._read_mission(path)
-            if mission and mission.get("id") == target:
-                return mission
-        return None
+        return self.mission_lifecycle.load(target) if target else None
 
     def _task(self, index: int, title: str, seat: str, goal: str) -> dict[str, Any]:
         return {
@@ -542,6 +1110,250 @@ class MissionRuntime:
         goal = str(mission.get("user_goal") or "").strip()
         lowered = goal.casefold()
         steps: list[dict[str, Any]] = []
+
+        if "isolated coding proof workspace" in lowered:
+            fixture = Path("dashboard") / "runtime" / "coding-proof" / mission["id"]
+            module_path = fixture / "proof_module.py"
+            test_path = fixture / "test_proof.py"
+            test_command = f".venv/bin/python3 -m pytest {test_path.as_posix()} -q"
+            memory_path = Path("flint") / "memory" / "coding_evidence" / mission["id"] / "verified-result.json"
+            fixed_content = 'def proof_message():\n    return "FusionDesk coding execution proof"\n'
+            return [
+                self._coding_runtime_step(
+                    "step-01",
+                    "coding.workspace.create",
+                    {"allowed_paths": [fixture.as_posix()], "create_fixture": True, "fixture_path": fixture.as_posix()},
+                ),
+                self._coding_runtime_step("step-02", "coding.inspect", {"paths": [fixture.as_posix()]}),
+                self._coding_runtime_step(
+                    "step-03",
+                    "test.run",
+                    {"command": test_command, "expected_exit_code": 1, "target_scope": [fixture.as_posix()]},
+                    timeout=30,
+                ),
+                self._coding_runtime_step(
+                    "step-04",
+                    "coding.patch.propose",
+                    {
+                        "objective": "Change only the proof function to return the exact required text.",
+                        "files": {module_path.as_posix(): fixed_content},
+                        "expected_behavior": "The focused coding proof test exits 0.",
+                        "validation_commands": [test_command],
+                    },
+                ),
+                self._coding_runtime_step("step-05", "coding.patch.apply", {"patch_id_from_step": "step-04"}),
+                self._coding_runtime_step("step-06", "coding.inspect", {"paths": [module_path.as_posix()]}),
+                self._coding_runtime_step("step-07", "coding.diff.inspect", {"paths": [module_path.as_posix()]}),
+                self._coding_runtime_step(
+                    "step-08",
+                    "test.run",
+                    {"command": test_command, "expected_exit_code": 0, "target_scope": [fixture.as_posix()]},
+                    timeout=30,
+                ),
+                self._judge_runtime_step("step-09", mission),
+                self._runtime_step(
+                    "step-10",
+                    "memory_save",
+                    "memory",
+                    "filesystem",
+                    {"path": memory_path.as_posix(), "content_from_step": "step-09"},
+                ),
+                self._coding_runtime_step("step-11", "coding.rollback", {}),
+                self._coding_runtime_step("step-12", "coding.inspect", {"paths": [module_path.as_posix()]}),
+                self._coding_runtime_step("step-13", "coding.workspace.close", {}),
+            ]
+
+        if "fusiondesk execution proof" in lowered and self._matches(lowered, ("create", "file", "sha-256", "sha256")):
+            artifact_path = Path("dashboard") / "runtime" / "execution-proofs" / f"{mission['id']}.txt"
+            memory_path = Path("flint") / "memory" / "execution_proofs" / f"{mission['id']}.json"
+            return [
+                self._runtime_step(
+                    "step-01",
+                    "file_create",
+                    "builder",
+                    "filesystem",
+                    {"path": str(artifact_path), "content": "FusionDesk execution proof."},
+                ),
+                self._runtime_step("step-02", "file_read", "researcher", "filesystem", {"path": str(artifact_path)}),
+                self._runtime_step(
+                    "step-03",
+                    "memory_save",
+                    "memory",
+                    "filesystem",
+                    {"path": str(memory_path), "content_from_step": "step-02"},
+                ),
+                self._runtime_step("step-04", "memory_recall", "memory", "filesystem", {"path": str(memory_path)}),
+                self._judge_runtime_step("step-05", mission),
+            ]
+
+        if "public browser read-only proof" in lowered:
+            return [
+                self._browser_runtime_step("step-01", "SESSION_CREATE", "browser.session.create"),
+                self._browser_runtime_step(
+                    "step-02",
+                    "NAVIGATE",
+                    "browser.navigate",
+                    value="https://example.com",
+                    expected_result={"final_url": "https://example.com/"},
+                ),
+                self._browser_runtime_step("step-03", "INSPECT", "browser.inspect"),
+                self._browser_runtime_step("step-04", "EXTRACT_TEXT", "browser.extract_text"),
+                self._browser_runtime_step("step-05", "SCREENSHOT", "browser.screenshot"),
+                self._browser_runtime_step("step-06", "SESSION_CLOSE", "browser.session.close"),
+                self._judge_runtime_step("step-07", mission),
+            ]
+
+        if self._matches(lowered, ("browser-control test page", "browser execution proof")):
+            fixture_url = "http://127.0.0.1:4899/browser-control-test.html"
+            return [
+                self._browser_runtime_step("step-01", "SESSION_CREATE", "browser.session.create"),
+                self._browser_runtime_step(
+                    "step-02",
+                    "NAVIGATE",
+                    "browser.navigate",
+                    target={"allow_loopback": True},
+                    value=fixture_url,
+                    expected_result={"final_url": fixture_url},
+                ),
+                self._browser_runtime_step("step-03", "INSPECT", "browser.inspect"),
+                self._browser_runtime_step("step-04", "EXTRACT_TEXT", "browser.extract_text"),
+                self._browser_runtime_step("step-05", "SCREENSHOT", "browser.screenshot"),
+                self._browser_runtime_step(
+                    "step-06",
+                    "CLICK",
+                    "browser.click",
+                    target={"role": "button", "name": "Run browser proof"},
+                    expected_result={"visible_text_contains": "Browser proof completed"},
+                ),
+                self._browser_runtime_step(
+                    "step-07",
+                    "TYPE",
+                    "browser.type",
+                    target={"role": "textbox", "label": "Proof text"},
+                    value="FusionDesk browser execution proof",
+                    expected_result={"field_value": "FusionDesk browser execution proof", "submission_occurred": False},
+                ),
+                self._browser_runtime_step("step-08", "SCROLL", "browser.scroll", value=200),
+                self._browser_runtime_step("step-09", "INSPECT", "browser.inspect"),
+                self._browser_runtime_step("step-10", "SCREENSHOT", "browser.screenshot"),
+                self._browser_runtime_step("step-11", "SESSION_CLOSE", "browser.session.close"),
+                self._judge_runtime_step("step-12", mission),
+            ]
+
+        if all(term in lowered for term in ("pwd", "git rev-parse --show-toplevel", "git status --short")):
+            return [
+                self._runtime_step("step-01", "shell_command", "researcher", "safe_shell", {"command": "pwd"}, timeout=15),
+                self._runtime_step(
+                    "step-02",
+                    "shell_command",
+                    "researcher",
+                    "safe_shell",
+                    {"command": "git rev-parse --show-toplevel"},
+                    timeout=15,
+                ),
+                self._runtime_step(
+                    "step-03",
+                    "shell_command",
+                    "researcher",
+                    "safe_shell",
+                    {"command": "git status --short"},
+                    timeout=15,
+                ),
+                self._judge_runtime_step("step-04", mission),
+            ]
+
+        public_research = self._matches(
+            lowered,
+            (
+                "search web",
+                "research trends",
+                "current news",
+                "current public information",
+                "public information",
+                "online sources",
+            ),
+        )
+        explicit_public_url = re.search(r"https://[^\s)]*", goal, flags=re.IGNORECASE)
+
+        if "research design.md as a capability concept" in lowered and not public_research:
+            return [
+                self._runtime_step("step-01", "file_read", "researcher", "filesystem", {"path": "DESIGN.md"}),
+                self._runtime_step(
+                    "step-02",
+                    "model_call",
+                    "researcher",
+                    "openrouter",
+                    {
+                        "prompt": (
+                            "Research DESIGN.md as a FusionDesk capability concept using only the supplied local file. "
+                            "Return: capability_extracted, current_fusion_overlap, recommendation, one_engineering_ticket, "
+                            "FACT, INFERENCE, and UNKNOWN. Do not claim public web research or external source access."
+                        )
+                    },
+                ),
+                self._judge_runtime_step("step-03", mission),
+            ]
+
+        local_api_match = re.search(r"https?://(?:127\.0\.0\.1|localhost)(?::\d+)?/[^\s)]*", goal, flags=re.IGNORECASE)
+        if self._matches(lowered, ("local api", "api health", "get http://127.0.0.1", "get http://localhost")) and local_api_match:
+            return [
+                self._runtime_step("step-01", "local_api_get", "researcher", "local_api", {"url": local_api_match.group(0)}, timeout=5),
+                self._judge_runtime_step("step-02", mission),
+            ]
+
+        if self._matches(lowered, ("inspect repository", "inspect the repository", "repository inspection", "repo inspection")):
+            return [
+                self._runtime_step("step-01", "shell_command", "researcher", "safe_shell", {"command": "git rev-parse --show-toplevel"}),
+                self._runtime_step("step-02", "shell_command", "researcher", "safe_shell", {"command": "git status --short"}),
+                self._runtime_step("step-03", "directory_list", "researcher", "filesystem", {"path": "."}),
+                self._judge_runtime_step("step-04", mission),
+            ]
+
+        if public_research or (
+            mission.get("mission_type") in {"research", "business_development"}
+            and self._matches(lowered, ("competitor", "find leads", "find clients", "businesses in"))
+        ):
+            research_step_type = "research_fetch_url" if explicit_public_url else "research_search"
+            query = explicit_public_url.group(0) if explicit_public_url else goal
+            return [
+                self._runtime_step(
+                    "step-01",
+                    research_step_type,
+                    "researcher",
+                    "internet_intelligence",
+                    {
+                        "query": query,
+                        "objective": goal,
+                        "freshness_requirement": "CURRENT",
+                        "maximum_sources": 5,
+                        "maximum_age_days": 30,
+                    },
+                    timeout=15,
+                ),
+                self._runtime_step(
+                    "step-02",
+                    "model_call",
+                    "researcher",
+                    "openrouter",
+                    {
+                        "prompt": (
+                            "Synthesize the supplied verified public-source research. Cite source_id values for every FACT. "
+                            "Separate FACT, INFERENCE, and UNKNOWN. Preserve contradictions and freshness limits. "
+                            "Do not add claims that are absent from the supplied source evidence."
+                        )
+                    },
+                ),
+                self._judge_runtime_step("step-03", mission),
+            ]
+
+        if self._matches(lowered, ("live market data", "live market analysis", "current ticker price", "market candles")):
+            return [self._unavailable_capability_step("step-01", mission, "polygon_io", "market.snapshot")]
+
+        if "plan" not in lowered and self._matches(lowered, ("generate video", "render video", "generate image", "run gpu job")):
+            return [self._unavailable_capability_step("step-01", mission, "runpod", "gpu.job_start")]
+
+        if self._matches(lowered, ("search github", "read github repository", "github.com/")):
+            return [self._unavailable_capability_step("step-01", mission, "github", "repo.read")]
 
         create_match = re.search(
             r"create\s+a\s+file\s+called\s+([^\s]+)\s+containing\s+(.+)",
@@ -683,6 +1495,67 @@ class MissionRuntime:
             "proof": {},
         }
 
+    def _browser_runtime_step(
+        self,
+        step_id: str,
+        action_type: str,
+        capability_id: str,
+        *,
+        target: dict[str, Any] | None = None,
+        value: Any = None,
+        expected_result: dict[str, Any] | None = None,
+        timeout: int = 15,
+    ) -> dict[str, Any]:
+        return self._runtime_step(
+            step_id,
+            "browser_action",
+            "builder",
+            "browser_control",
+            {
+                "action_id": f"{step_id}-{action_type.casefold().replace('_', '-')}",
+                "action_type": action_type,
+                "capability_id": capability_id,
+                "target": target,
+                "value": value,
+                "expected_result": expected_result or {},
+            },
+            timeout=timeout,
+        )
+
+    def _unavailable_capability_step(
+        self,
+        step_id: str,
+        mission: dict[str, Any],
+        connector_id: str,
+        capability_id: str,
+    ) -> dict[str, Any]:
+        rows = (((mission.get("reality_context") or {}).get("capability_access") or {}).get("capabilities") or [])
+        row = next(
+            (
+                item
+                for item in rows
+                if item.get("connector_id") == connector_id and item.get("capability_id") == capability_id
+            ),
+            {},
+        )
+        missing = list(row.get("missing_environment_variables") or [])
+        return self._runtime_step(
+            step_id,
+            "capability_unavailable",
+            "planner",
+            connector_id,
+            {
+                "capability": f"{connector_id}:{capability_id}",
+                "current_state": row.get("state") or "UNKNOWN",
+                "failure_reason": row.get("failure_reason") or f"{connector_id}:{capability_id} is not reachable.",
+                "missing_environment_variables": missing,
+                "setup_location": row.get("setup_location"),
+                "next_setup_action": row.get("next_setup_action")
+                or f"Wire and verify {connector_id}:{capability_id} before running this mission.",
+                "restart_required": bool(row.get("restart_required")),
+            },
+        )
+
     def _content_from_create_instruction(self, instruction: str) -> str:
         cleaned = instruction.strip().strip("\"'")
         lowered = cleaned.casefold()
@@ -718,6 +1591,29 @@ class MissionRuntime:
                 return str(output["content"])
         return ""
 
+    @staticmethod
+    def _latest_research_context(steps: list[dict[str, Any]]) -> str:
+        for step in reversed(steps):
+            if not str(step.get("step_type") or "").startswith("research_"):
+                continue
+            if step.get("status") != "completed":
+                continue
+            output = step.get("output")
+            if not isinstance(output, dict):
+                continue
+            context = {
+                "query": output.get("query"),
+                "provider_used": output.get("provider_used"),
+                "status": output.get("status"),
+                "sources": output.get("sources") or [],
+                "findings": output.get("findings") or [],
+                "unknowns": output.get("unknowns") or [],
+                "contradictions": output.get("contradictions") or [],
+                "retrieval_errors": output.get("retrieval_errors") or [],
+            }
+            return json.dumps(redact_secrets(context), sort_keys=True)[:24_000]
+        return ""
+
     def _judge_runtime_step(self, step_id: str, mission: dict[str, Any]) -> dict[str, Any]:
         prompt = (
             f"Judge and finalize this mission: {mission.get('user_goal')}\n"
@@ -738,6 +1634,23 @@ class MissionRuntime:
             "openrouter",
             {"prompt": prompt},
             timeout=60,
+        )
+
+    def _coding_runtime_step(
+        self,
+        step_id: str,
+        operation: str,
+        inputs: dict[str, Any],
+        *,
+        timeout: int = 15,
+    ) -> dict[str, Any]:
+        return self._runtime_step(
+            step_id,
+            "coding_operation",
+            "builder" if operation != "test.run" else "judge",
+            "coding_runtime",
+            {"operation": operation, **inputs},
+            timeout=timeout,
         )
 
     def _trademaster_review_steps(self, goal: str, mission: dict[str, Any]) -> list[dict[str, Any]]:
@@ -878,12 +1791,86 @@ class MissionRuntime:
         execution = proof.get("execution") or {}
         output = step.get("output")
         message = output if isinstance(output, str) else json.dumps(output, sort_keys=True) if output is not None else ""
+        verification_state = str((step.get("verification") or {}).get("state") or "")
         return {
-            "ok": step.get("status") == "completed" and bool(proof.get("ok", True)),
+            "ok": (
+                step.get("status") == "completed"
+                and bool(proof.get("ok", True))
+                and verification_state == VerificationState.VERIFIED.value
+            ),
             "message": message,
             "answer": message,
             "execution": execution,
+            "verification": step.get("verification"),
         }
+
+    def _index_verified_research(self, mission: dict[str, Any]) -> list[dict[str, Any]]:
+        indexed_records = []
+        for step in mission.get("runtime_steps") or []:
+            if not str(step.get("step_type") or "").startswith("research_"):
+                continue
+            verification = step.get("verification") or {}
+            output = step.get("output") or {}
+            if (
+                step.get("status") != "completed"
+                or verification.get("state") != VerificationState.VERIFIED.value
+                or not isinstance(output, dict)
+                or not output.get("sources")
+            ):
+                continue
+            source_evidence = [
+                {
+                    "source_id": source.get("source_id"),
+                    "url": source.get("url"),
+                    "content_hash": source.get("content_hash"),
+                    "retrieved_at": source.get("retrieved_at"),
+                    "freshness_status": source.get("freshness_status"),
+                }
+                for source in output.get("sources") or []
+                if isinstance(source, dict)
+            ]
+            stored = self.flint_retrieval.store_record(
+                record_type="project",
+                record_id=f"research-{mission.get('id')}-{step.get('step_id')}",
+                content=json.dumps(redact_secrets(output), sort_keys=True),
+                verification_state=VerificationState.VERIFIED.value,
+                evidence=[
+                    {
+                        "verification_state": VerificationState.VERIFIED.value,
+                        "verification_method": verification.get("verification_method"),
+                        "verified_at": verification.get("verified_at"),
+                        "sources": source_evidence,
+                    }
+                ],
+                source_path=mission.get("memory_reference") or mission.get("memory_path") or self.memory_dir,
+                source_kind="runtime",
+                subject=str(output.get("query") or mission.get("user_goal") or "public research"),
+                predicate="verified_public_research",
+                value=[finding.get("statement") for finding in output.get("findings") or [] if isinstance(finding, dict)],
+                tags=["research", str(output.get("provider_used") or "unknown-provider")],
+            )
+            indexed_records.append(
+                {
+                    "record_id": stored["record"]["record_id"],
+                    "trusted": stored["record"]["trusted"],
+                    "conflicts": [item["record_id"] for item in stored["conflicts"]],
+                }
+            )
+            mission.setdefault("progress_events", []).append(
+                self._event(
+                    "research.memory.indexed",
+                    "Verified public research indexed in Flint with original source evidence.",
+                    record_id=stored["record"]["record_id"],
+                )
+            )
+        return indexed_records
+
+    @staticmethod
+    def _step_is_verified_complete(step: dict[str, Any]) -> bool:
+        return (
+            step.get("status") == "completed"
+            and str((step.get("verification") or {}).get("state") or "") == VerificationState.VERIFIED.value
+        )
 
     def _draft_from_steps(self, mission: dict[str, Any]) -> dict[str, Any]:
         summaries = []
@@ -973,6 +1960,148 @@ class MissionRuntime:
             parts.append(f"{step.get('step_id')}:{step.get('step_type')}:{step.get('status')}:{detail}")
         return "; ".join(parts)
 
+    def _record_verification_events(self, mission: dict[str, Any], step: dict[str, Any]) -> None:
+        for event in step.get("verification_events") or []:
+            event_name = str(event.get("event") or "verification.failed")
+            mission.setdefault("progress_events", []).append(
+                {
+                    "at": event.get("at") or utc_now(),
+                    "stage": event_name,
+                    "type": event_name,
+                    "message": f"{event_name} for {step.get('step_id') or event.get('capability_id')}",
+                    "step_id": step.get("step_id"),
+                    "capability_id": event.get("capability_id"),
+                    "runtime": event.get("runtime"),
+                    **{key: value for key, value in event.items() if key not in {"event", "at", "mission_id", "capability_id", "runtime"}},
+                }
+            )
+
+    @staticmethod
+    def _record_research_events(mission: dict[str, Any], step: dict[str, Any]) -> None:
+        if not str(step.get("step_type") or "").startswith("research_"):
+            return
+        output = step.get("output") or {}
+        if not isinstance(output, dict):
+            return
+        mission.setdefault("progress_events", []).extend(
+            event for event in output.get("events") or [] if isinstance(event, dict)
+        )
+
+    @staticmethod
+    def _record_browser_events(mission: dict[str, Any], step: dict[str, Any]) -> None:
+        mission.setdefault("progress_events", []).extend(
+            event for event in step.get("browser_events") or [] if isinstance(event, dict)
+        )
+
+    @staticmethod
+    def _record_coding_events(mission: dict[str, Any], step: dict[str, Any]) -> None:
+        mission.setdefault("progress_events", []).extend(
+            event for event in step.get("coding_events") or [] if isinstance(event, dict)
+        )
+
+    @staticmethod
+    def _aggregate_verifications(verifications: list[dict[str, Any] | None]) -> dict[str, Any]:
+        results = [item for item in verifications if isinstance(item, dict)]
+        if not results:
+            return {
+                "state": VerificationState.UNVERIFIABLE.value,
+                "confidence": 0.0,
+                "verified_at": utc_now(),
+                "failure_reasons": [{"code": "missing_evidence", "message": "No verification results were supplied."}],
+                "results": [],
+            }
+        states = [str(item.get("state") or VerificationState.UNVERIFIABLE.value) for item in results]
+        if VerificationState.REQUIRES_HUMAN_REVIEW.value in states:
+            state = VerificationState.REQUIRES_HUMAN_REVIEW.value
+        elif VerificationState.FAILED.value in states:
+            state = VerificationState.FAILED.value
+        elif VerificationState.UNVERIFIABLE.value in states:
+            state = VerificationState.UNVERIFIABLE.value
+        elif VerificationState.PARTIALLY_VERIFIED.value in states:
+            state = VerificationState.PARTIALLY_VERIFIED.value
+        else:
+            state = VerificationState.VERIFIED.value
+        failures = [reason for item in results for reason in (item.get("failure_reasons") or [])]
+        return {
+            "state": state,
+            "confidence": min(float(item.get("confidence") or 0.0) for item in results),
+            "verified_at": utc_now(),
+            "failure_reasons": failures,
+            "results": results,
+        }
+
+    def _verify_flint_memory(
+        self,
+        mission: dict[str, Any],
+        saved_path: str,
+        recalled: dict[str, Any],
+    ) -> list[dict[str, Any]]:
+        path = Path(saved_path)
+        proof = {
+            "path": str(path),
+            "exists": path.exists(),
+            "bytes": path.stat().st_size if path.exists() else 0,
+            "sha256": self._path_sha256(path) if path.exists() else None,
+            "memory_saved": path.exists(),
+        }
+        save_request = VerificationRequest(
+            mission_id=str(mission.get("id") or "unknown-mission"),
+            capability_used="memory.save",
+            runtime_used="flint",
+            input_summary={"path": str(path)},
+            expected_result={"saved": True, "path": str(path)},
+            actual_result={"status": "completed" if path.exists() else "failed", "output": {"path": str(path), "saved": path.exists()}},
+            evidence=(VerificationEvidence("runtime_proof", "flint", {"proof": proof, "output": {"path": str(path), "saved": path.exists()}}),),
+            verification_method="memory path existence and save proof",
+        )
+        recall_proof = {
+            "path": str(recalled.get("path") or path),
+            "exists": bool(recalled.get("found")),
+            "memory_recalled": bool(recalled.get("found")),
+        }
+        recall_request = VerificationRequest(
+            mission_id=str(mission.get("id") or "unknown-mission"),
+            capability_used="memory.recall",
+            runtime_used="flint",
+            input_summary={"path": str(path)},
+            expected_result={"recalled": True, "path": str(path)},
+            actual_result={
+                "status": "completed" if recalled.get("found") else "failed",
+                "output": {"path": recalled.get("path"), "content": recalled.get("excerpt")},
+            },
+            evidence=(
+                VerificationEvidence(
+                    "runtime_proof",
+                    "flint",
+                    {"proof": recall_proof, "output": {"path": recalled.get("path"), "content": recalled.get("excerpt")}},
+                ),
+            ),
+            verification_method="memory path, recall, and expected evidence proof",
+        )
+        results = [
+            self.verification_contract.verify(save_request).to_dict(),
+            self.verification_contract.verify(recall_request).to_dict(),
+        ]
+        for result in results:
+            self._record_verification_events(
+                mission,
+                {
+                    "step_id": f"flint-{result['capability_used'].replace('.', '-')}",
+                    "verification_events": result.get("events") or [],
+                },
+            )
+        return results
+
+    @staticmethod
+    def _path_sha256(path: Path) -> str:
+        import hashlib
+
+        digest = hashlib.sha256()
+        with path.open("rb") as handle:
+            for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+                digest.update(chunk)
+        return digest.hexdigest()
+
     def _mission_proof(self, mission: dict[str, Any], mission_execution: dict[str, Any]) -> dict[str, Any]:
         execution = mission_execution.get("execution") or mission.get("execution") or {}
         runtime_steps = execution.get("runtime_steps") or mission.get("runtime_steps") or []
@@ -1004,18 +2133,85 @@ class MissionRuntime:
             and create_proof.get("sha256")
             and create_proof.get("sha256") == read_proof.get("sha256")
         )
+        runtime_outputs = []
+        for step in runtime_steps:
+            output = redact_secrets(step.get("output"))
+            if isinstance(output, str) and len(output) > 8_000:
+                output = output[:8_000] + "\n[truncated]"
+            runtime_outputs.append(
+                {
+                    "step_id": step.get("step_id"),
+                    "step_type": step.get("step_type"),
+                    "runtime": step.get("runtime"),
+                    "status": step.get("status"),
+                    "output": output,
+                    "error": redact_secrets(step.get("error")),
+                }
+            )
+        memory_save_step = self._first_step(runtime_steps, "memory_save")
+        memory_recall_step = self._first_step(runtime_steps, "memory_recall")
+        draft_step = self._first_step(runtime_steps, "model_call")
+        judge_step = self._first_step(runtime_steps, "judge")
+        draft_truth = (((draft_step.get("verification") or {}).get("actual_result") or {}).get("model_truth") or {})
+        judge_truth = (((judge_step.get("verification") or {}).get("actual_result") or {}).get("model_truth") or {})
+        research_steps = [
+            {
+                "step_id": step.get("step_id"),
+                "step_type": step.get("step_type"),
+                "status": step.get("status"),
+                "provider_used": (step.get("output") or {}).get("provider_used")
+                if isinstance(step.get("output"), dict)
+                else None,
+                "exact_query": (step.get("output") or {}).get("query")
+                if isinstance(step.get("output"), dict)
+                else None,
+                "sources": (step.get("output") or {}).get("sources")
+                if isinstance(step.get("output"), dict)
+                else [],
+                "findings": (step.get("output") or {}).get("findings")
+                if isinstance(step.get("output"), dict)
+                else [],
+                "unknowns": (step.get("output") or {}).get("unknowns")
+                if isinstance(step.get("output"), dict)
+                else [],
+                "contradictions": (step.get("output") or {}).get("contradictions")
+                if isinstance(step.get("output"), dict)
+                else [],
+                "retrieval_errors": (step.get("output") or {}).get("retrieval_errors")
+                if isinstance(step.get("output"), dict)
+                else [],
+                "verification": step.get("verification"),
+            }
+            for step in runtime_steps
+            if str(step.get("step_type") or "").startswith("research_")
+        ]
+        research_blockers = [
+            item
+            for item in (mission.get("capability_resolution") or {}).get("unavailable_capabilities") or []
+            if any(
+                str(candidate.get("capability_id") or "").startswith("research.")
+                for candidate in item.get("candidates") or []
+            )
+        ]
         return {
             "mission_id": mission.get("id"),
             "final_status": mission.get("status"),
             "runtime_dispatcher_used": self.runtime_dispatcher.__class__.__name__ if self.runtime_dispatcher else None,
+            "capability_resolution": redact_secrets(mission.get("capability_resolution")),
+            "verification": redact_secrets(mission.get("verification")),
             "completed_steps": completed,
             "failed_steps": failed,
             "draft_model_requested": execution.get("draft_model_requested"),
+            "draft_model_selected": draft_truth.get("selected_model"),
             "draft_model_used": execution.get("draft_model_used"),
+            "draft_fallback_status": bool(draft_truth.get("fallback")),
+            "draft_fallback_reason": execution.get("draft_fallback_reason") or draft_truth.get("fallback_reason", ""),
             "judge_requested": bool(execution.get("judge_enabled")),
             "judge_model_requested": execution.get("judge_model_requested"),
+            "judge_model_selected": judge_truth.get("selected_model"),
             "judge_model_used": execution.get("judge_model_used"),
             "judge_fallback_used": bool(execution.get("judge_fallback_used")),
+            "judge_fallback_reason": execution.get("judge_fallback_reason") or judge_truth.get("fallback_reason", ""),
             "judge_error": execution.get("judge_error", ""),
             "output_file_path": output_path,
             "file_size": read_proof.get("bytes") or create_proof.get("bytes"),
@@ -1024,6 +2220,12 @@ class MissionRuntime:
             "memory_save_path": mission.get("memory_path"),
             "recalled_memory_excerpt": (mission.get("memory_recall") or {}).get("excerpt", ""),
             "memory_recall_found": bool((mission.get("memory_recall") or {}).get("found")),
+            "runtime_memory_save": (memory_save_step.get("proof") or {}) if memory_save_step else None,
+            "runtime_memory_recall": (memory_recall_step.get("proof") or {}) if memory_recall_step else None,
+            "runtime_outputs": runtime_outputs,
+            "research": redact_secrets(research_steps),
+            "research_blockers": redact_secrets(research_blockers),
+            "research_memory": redact_secrets(mission.get("research_memory") or []),
             "elapsed_ms": mission.get("elapsed_ms"),
             "errors": failed,
         }
@@ -1043,11 +2245,16 @@ class MissionRuntime:
             f"completed_steps: {completed}\n"
             f"failed_steps: {failed}\n"
             f"draft_model_requested: {proof.get('draft_model_requested')}\n"
+            f"draft_model_selected: {proof.get('draft_model_selected')}\n"
             f"draft_model_used: {proof.get('draft_model_used')}\n"
+            f"draft_fallback_status: {proof.get('draft_fallback_status')}\n"
+            f"draft_fallback_reason: {proof.get('draft_fallback_reason')}\n"
             f"judge_requested: {proof.get('judge_requested')}\n"
             f"judge_model_requested: {proof.get('judge_model_requested')}\n"
+            f"judge_model_selected: {proof.get('judge_model_selected')}\n"
             f"judge_model_used: {proof.get('judge_model_used')}\n"
             f"judge_fallback_used: {proof.get('judge_fallback_used')}\n"
+            f"judge_fallback_reason: {proof.get('judge_fallback_reason')}\n"
             f"judge_error: {proof.get('judge_error')}\n"
             f"output_file_path: {proof.get('output_file_path')}\n"
             f"file_size: {proof.get('file_size')}\n"
@@ -1056,6 +2263,9 @@ class MissionRuntime:
             f"memory_save_path: {proof.get('memory_save_path')}\n"
             f"memory_recall_found: {proof.get('memory_recall_found')}\n"
             f"recalled_memory_excerpt: {proof.get('recalled_memory_excerpt')}\n"
+            f"runtime_memory_save: {json.dumps(proof.get('runtime_memory_save'), sort_keys=True)}\n"
+            f"runtime_memory_recall: {json.dumps(proof.get('runtime_memory_recall'), sort_keys=True)}\n"
+            f"runtime_outputs: {json.dumps(proof.get('runtime_outputs') or [], sort_keys=True)}\n"
             f"elapsed_ms: {proof.get('elapsed_ms')}"
         )
 
@@ -1148,6 +2358,7 @@ class MissionRuntime:
             ],
             "preferred_models": preferred_models,
             "strict_preferred_models": True,
+            "maximum_output_tokens": JUDGE_MAXIMUM_OUTPUT_TOKENS,
             "warnings": list(seat_plan.get("warnings") or []),
         }
 
@@ -1166,6 +2377,12 @@ class MissionRuntime:
                 parts.append(trading_knowledge)
         if mission.get("reality_context"):
             parts.append(format_reality_context_for_prompt(mission["reality_context"]))
+        retrieved = mission.get("retrieved_memory") or {}
+        if retrieved.get("recap"):
+            parts.append(
+                "Trusted Flint memory retrieved before planning. Treat it as prior verified context and preserve its "
+                f"source paths:\n{retrieved['recap']}"
+            )
         return "\n\n".join(parts)
 
     def _default_model_prompt(self, mission: dict[str, Any], goal: str) -> str:
@@ -1307,6 +2524,7 @@ class MissionRuntime:
             )
         return (
             f"{self._mission_context(mission)}\n\n"
+            f"Capability resolution evidence:\n{json.dumps(redact_secrets(mission.get('capability_resolution') or {}), sort_keys=True)}\n\n"
             f"Verified runtime steps and proof:\n{runtime_proof}\n\n"
             "Draft mission output for judge review:\n"
             f"{draft}\n\n"
@@ -1330,6 +2548,115 @@ class MissionRuntime:
                 }
             )
         return json.dumps(rows, sort_keys=True)
+
+    def _bounded_judge_context(
+        self,
+        mission: dict[str, Any],
+        draft_execution: dict[str, Any],
+    ) -> tuple[str, dict[str, Any]]:
+        """Package verified evidence under a deterministic byte budget."""
+
+        rows: list[dict[str, Any]] = []
+        artifact_references: list[str] = []
+        failures: list[dict[str, Any]] = []
+        omitted_source_bytes = 0
+        proof_keys = (
+            "operation",
+            "workspace_id",
+            "patch_id",
+            "target_files",
+            "before_hashes",
+            "after_hashes",
+            "restored_hashes",
+            "baseline_hashes",
+            "unexpected_files",
+            "unrelated_files_preserved",
+            "command",
+            "exit_code",
+            "expected_exit_code",
+            "timed_out",
+            "evidence_hash",
+            "requested_model",
+            "selected_model",
+            "actual_model",
+            "fallback",
+            "fallback_reason",
+        )
+        for step in mission.get("runtime_steps") or []:
+            if step.get("step_type") == "judge":
+                continue
+            proof = step.get("proof") if isinstance(step.get("proof"), dict) else {}
+            verification = step.get("verification") if isinstance(step.get("verification"), dict) else {}
+            output = step.get("output") if isinstance(step.get("output"), dict) else {}
+            selected = {key: proof.get(key) for key in proof_keys if key in proof}
+            diff_text = str(proof.get("actual_diff") or proof.get("unified_diff") or "")
+            if diff_text:
+                selected["diff_excerpt"] = diff_text[:2_000]
+                omitted_source_bytes += max(0, len(diff_text.encode("utf-8")) - len(selected["diff_excerpt"].encode("utf-8")))
+            for key, value in proof.items():
+                if (key.endswith("_path") or key.endswith("_directory")) and isinstance(value, str):
+                    artifact_references.append(value)
+            error = step.get("error")
+            if error or verification.get("state") not in {None, "VERIFIED"}:
+                failures.append(
+                    {
+                        "step_id": step.get("step_id"),
+                        "error": error,
+                        "verification_state": verification.get("state"),
+                        "failure_reasons": verification.get("failure_reasons") or [],
+                    }
+                )
+            rows.append(
+                {
+                    "step_id": step.get("step_id"),
+                    "capability": step.get("capability_id"),
+                    "status": step.get("status"),
+                    "verification_state": verification.get("state"),
+                    "proof": selected,
+                    "result_summary": {
+                        key: output.get(key)
+                        for key in ("state", "verification_state", "files_changed", "restored_files", "failure_reason")
+                        if key in output
+                    },
+                }
+            )
+        draft_text = str(draft_execution.get("answer") or draft_execution.get("message") or "")
+        omitted_source_bytes += max(0, len(draft_text.encode("utf-8")) - len(draft_text[:2_000].encode("utf-8")))
+        payload = {
+            "mission_id": mission.get("id"),
+            "objective": mission.get("user_goal"),
+            "verification_summary": rows,
+            "failures": failures,
+            "artifact_references": sorted(set(artifact_references)),
+            "draft": draft_text[:2_000],
+            "instruction": "Judge only supplied verified evidence. Preserve failures and model truth.",
+        }
+        rendered = json.dumps(redact_secrets(payload), sort_keys=True, separators=(",", ":"))
+        original_bytes = len(rendered.encode("utf-8")) + omitted_source_bytes
+        compressed = omitted_source_bytes > 0 or original_bytes > JUDGE_EVIDENCE_BUDGET_BYTES
+        if compressed:
+            for row in payload["verification_summary"]:
+                proof = row.get("proof") or {}
+                if "diff_excerpt" in proof:
+                    proof["diff_excerpt"] = str(proof["diff_excerpt"])[:500]
+            payload["draft"] = str(payload["draft"])[:500]
+            rendered = json.dumps(redact_secrets(payload), sort_keys=True, separators=(",", ":"))
+        if len(rendered.encode("utf-8")) > JUDGE_EVIDENCE_BUDGET_BYTES:
+            payload["verification_summary"] = payload["verification_summary"][-12:]
+            rendered = json.dumps(redact_secrets(payload), sort_keys=True, separators=(",", ":"))
+            compressed = True
+        payload_bytes = len(rendered.encode("utf-8"))
+        if payload_bytes > JUDGE_EVIDENCE_BUDGET_BYTES:
+            raise RuntimeError("Bounded Judge evidence exceeds its budget without a safe compression path.")
+        return rendered, {
+            "evidence_payload_bytes": payload_bytes,
+            "evidence_original_bytes": original_bytes,
+            "evidence_input_budget_bytes": JUDGE_EVIDENCE_BUDGET_BYTES,
+            "evidence_payload_compressed": compressed,
+            "maximum_output_tokens": JUDGE_MAXIMUM_OUTPUT_TOKENS,
+            "failure_count": len(failures),
+            "artifact_references": payload["artifact_references"],
+        }
 
     def _judge_output_unusable(self, judge_execution: dict[str, Any]) -> bool:
         if not judge_execution.get("ok"):
@@ -1362,6 +2689,18 @@ class MissionRuntime:
             "refusal",
         )
         return any(marker in lowered for marker in refusal_markers)
+
+    @staticmethod
+    def _model_fallback_reason(execution: dict[str, Any]) -> str:
+        if not execution.get("fallback_used"):
+            return ""
+        reasons = []
+        for attempt in execution.get("attempts") or []:
+            if not isinstance(attempt, dict) or attempt.get("ok") is not False:
+                continue
+            reason = attempt.get("error") or attempt.get("message") or "attempt failed"
+            reasons.append(f"{attempt.get('model') or 'unknown'}: {reason}")
+        return "; ".join(reasons) or "An earlier model attempt failed."
 
     def _event(self, stage: str, message: str, **metadata: Any) -> dict[str, Any]:
         event = {"at": utc_now(), "stage": stage, "type": stage, "message": message}

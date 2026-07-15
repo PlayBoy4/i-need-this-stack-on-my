@@ -44,7 +44,7 @@ def command_center(tmp_path) -> ExecutiveCommandCenter:
 def test_executive_command_runs_ceo_loop_and_saves_memory(tmp_path):
     center = command_center(tmp_path)
 
-    command = center.run_command("Find me 10 daycare clients and prepare outreach")
+    command = center.run_command("Draft a local implementation summary")
 
     assert command["id"].startswith("exec-")
     assert command["status"] == "complete"
@@ -53,6 +53,7 @@ def test_executive_command_runs_ceo_loop_and_saves_memory(tmp_path):
     assert [step["stage"] for step in command["loop"]] == [
         "observe",
         "decide",
+        "reality_context",
         "delegate",
         "execute",
         "verify",

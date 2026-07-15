@@ -23,6 +23,9 @@ flint/memory/executive/
 flint/memory/missions/
 flint/memory/reality_smoke/
 flint/memory/execution_proofs/
+flint/memory/browser_evidence/
+flint/memory/coding_evidence/
+flint/memory/semantic/
 phone/claude-screen-to-phone/config.sh
 phone/claude-screen-to-phone/.venv/
 phone/claude-screen-to-phone/.env
