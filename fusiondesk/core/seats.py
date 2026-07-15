@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import re
 from typing import Any
 
 from .registry import ConnectorCatalog, ModelCatalog, SkillRegistry
@@ -60,7 +61,13 @@ SEAT_TRAITS = {
     "knowledge_architect": ["context_length", "reasoning_strength", "writing_strength", "reliability"],
 }
 SEAT_MODEL_PREFERENCES = {
+    "planner": ["claude-sonnet"],
+    "researcher": ["gemini-2.5-flash", "claude-sonnet"],
+    "builder": ["claude-sonnet", "gpt-4.1"],
+    "reviewer": ["gpt-4.1", "claude-sonnet"],
     "risk_checker": ["deepseek-chat"],
+    "clarity_writer": ["gpt-4.1", "claude-sonnet"],
+    "evidence_checker": ["gemini-2.5-flash", "claude-sonnet"],
     "judge": ["claude-fable-5"],
 }
 TRAIT_ALIASES = {
@@ -216,7 +223,7 @@ class SeatAssignmentEngine:
 
         task_lc = task.casefold()
         for connector_id, keywords in CONNECTOR_KEYWORDS.items():
-            if any(keyword in task_lc for keyword in keywords):
+            if any(_contains_keyword(task_lc, keyword) for keyword in keywords):
                 selected.add(connector_id)
 
         selected.add("openrouter")
@@ -234,7 +241,9 @@ class SeatAssignmentEngine:
     def _resolve_models(self, available_models: list[str] | None) -> tuple[list[dict[str, Any]], int]:
         profiles = {profile["id"]: profile for profile in self.models.profiles}
         if available_models is None:
-            return list(profiles.values()), 0
+            executable_ids = self.models.executable_profile_ids()
+            executable = [profile for model_id, profile in profiles.items() if model_id in executable_ids]
+            return executable or list(profiles.values()), 0
 
         selected = []
         unknown = 0
@@ -258,7 +267,17 @@ class SeatAssignmentEngine:
         cost_mode: str,
         quality_mode: str,
     ) -> dict[str, str]:
-        preferred = _first_available_model(SEAT_MODEL_PREFERENCES.get(seat, []), model_pool)
+        eligible_pool = list(model_pool)
+        if cost_mode == "cheapest":
+            cheap_pool = [model for model in eligible_pool if model.get("cost_tier") == "cheap"]
+            eligible_pool = cheap_pool or eligible_pool
+        elif cost_mode == "premium":
+            premium_pool = [model for model in eligible_pool if model.get("cost_tier") == "premium"]
+            eligible_pool = premium_pool or eligible_pool
+
+        preserve_specialist = seat in {"judge", "risk_checker"}
+        use_preference = preserve_specialist or cost_mode == "balanced"
+        preferred = _first_available_model(SEAT_MODEL_PREFERENCES.get(seat, []), eligible_pool) if use_preference else None
         if preferred:
             return {
                 "seat": seat,
@@ -278,7 +297,7 @@ class SeatAssignmentEngine:
                 ),
                 model,
             )
-            for model in model_pool
+            for model in eligible_pool
         ]
         score, model = max(scored, key=lambda item: item[0])
         return {
@@ -371,6 +390,12 @@ def _score_model(
         score += (4 - cost_rank) * 1.1
 
     return score
+
+
+def _contains_keyword(text: str, keyword: str) -> bool:
+    if " " in keyword or "/" in keyword:
+        return keyword in text
+    return re.search(rf"(?<![a-z0-9_]){re.escape(keyword)}(?![a-z0-9_])", text) is not None
 
 
 def _reason_for_assignment(

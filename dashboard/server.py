@@ -32,6 +32,7 @@ from fusiondesk.core import BugReadyAgent, ExecutiveCommandCenter, MissionRuntim
 from fusiondesk.core.execution import (
     model_registry_for_api,
     model_status,
+    resolve_executable_model,
 )
 
 STATIC = ROOT / "dashboard" / "static"
@@ -71,7 +72,12 @@ DEFAULT_CHAT_ROUTE = os.environ.get("DEFAULT_CHAT_ROUTE", "fusiondesk").strip().
 FUSIONDESK_AGENT_CLI_ENABLED = os.environ.get("FUSIONDESK_AGENT_CLI_ENABLED", "false").strip().casefold() in {"1", "true", "yes", "on"}
 TELEGRAM_BOT_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
 TELEGRAM_ALLOWED_CHAT_ID = os.environ.get("TELEGRAM_ALLOWED_CHAT_ID", "").strip()
-TELEGRAM_BOT_ENABLED = os.environ.get("TELEGRAM_BOT_ENABLED", "false").strip().casefold() in {"1", "true", "yes", "on"}
+TELEGRAM_BOT_MODE = os.environ.get("TELEGRAM_BOT_ENABLED", "auto").strip().casefold()
+TELEGRAM_BOT_ENABLED = (
+    bool(TELEGRAM_BOT_TOKEN and TELEGRAM_ALLOWED_CHAT_ID)
+    if TELEGRAM_BOT_MODE == "auto"
+    else TELEGRAM_BOT_MODE in {"1", "true", "yes", "on"}
+)
 FUSIONDESK_INTENT_PHRASES = (
     "use fusiondesk",
     "assign seats",
@@ -1061,7 +1067,9 @@ def telegram_status() -> dict:
     service = TELEGRAM_SERVICE
     return {
         "enabled": TELEGRAM_BOT_ENABLED,
+        "activation": "auto" if TELEGRAM_BOT_MODE == "auto" else "explicit",
         "configured": bool(TELEGRAM_BOT_TOKEN),
+        "chatRestricted": bool(TELEGRAM_ALLOWED_CHAT_ID),
         "allowedChatId": bool(TELEGRAM_ALLOWED_CHAT_ID),
         "running": bool(service and service.is_alive()),
         "lastError": getattr(service, "last_error", "") if service else "",
@@ -1389,6 +1397,61 @@ def seat_assignment(payload: dict) -> dict:
         return {"ok": False, "message": str(exc)}
 
 
+def model_generate_response(payload: dict, model_router=None) -> dict:
+    requested_model = str(payload.get("model") or "").strip()
+    prompt = str(payload.get("prompt") or "").strip()
+    if not requested_model or not prompt:
+        return {
+            "ok": False,
+            "model": requested_model or None,
+            "text": "",
+            "error": "model and prompt are required.",
+            "raw": None,
+            "status": "invalid_request",
+        }
+    provider_model = resolve_executable_model(requested_model)
+    if not provider_model:
+        return {
+            "ok": False,
+            "model": requested_model,
+            "text": "",
+            "error": f"Model is not active in the execution registry: {requested_model}",
+            "raw": None,
+            "status": "inactive_model",
+        }
+    router = model_router or MISSION_RUNTIME.model_router
+    if not router:
+        return {
+            "ok": False,
+            "model": provider_model,
+            "text": "",
+            "error": "Model Router is not configured.",
+            "raw": None,
+            "status": "not_connected",
+        }
+    plan = {
+        "task": prompt,
+        "selected_skill": "diagnostics.model_generate",
+        "mode": "SOLO",
+        "connectors": ["openrouter"],
+        "seat_assignments": [{"seat": "judge", "model": requested_model, "reason": "Explicit model diagnostic"}],
+        "preferred_models": [requested_model],
+        "strict_preferred_models": True,
+        "warnings": [],
+    }
+    result = router.route(task=prompt, seat_plan=plan, memory_context={"recap": "Explicit model health check."})
+    ok = bool(result.get("ok"))
+    execution = result.get("execution") or {}
+    return {
+        "ok": ok,
+        "model": execution.get("model") or provider_model,
+        "text": result.get("answer") or result.get("message") or "" if ok else "",
+        "error": "" if ok else result.get("message") or "Model execution failed.",
+        "raw": {"execution": execution, "stage": result.get("stage")},
+        "status": "success" if ok else "error",
+    }
+
+
 def status() -> dict:
     h = health()
     pid = lsof_port_pid(MLX_PORT)
@@ -1497,7 +1560,7 @@ class Handler(BaseHTTPRequestHandler):
         parsed = urlparse(self.path)
         path = parsed.path
         query = parse_qs(parsed.query)
-        if path == "/api/health":
+        if path in {"/health", "/api/health"}:
             self.send_json(backend_health())
             return
         if path == "/api/status":
@@ -1655,6 +1718,11 @@ class Handler(BaseHTTPRequestHandler):
                 return
             result = executive_command_response({"user_goal": task})
             self.send_json(result, 200 if result.get("ok") else 400)
+            return
+        if path == "/api/model/generate":
+            trace("router.model.generate", route_selected="model_router", skipped_local_model=True)
+            result = model_generate_response(payload)
+            self.send_json(result, 200 if result.get("ok") else 502)
             return
         if path == "/api/diagnostics/scan":
             trace("router.diagnostics.scan", route_selected="bugready", skipped_local_model=True)

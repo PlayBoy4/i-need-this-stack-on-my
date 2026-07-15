@@ -6,11 +6,22 @@ from dashboard.server import (
     build_fusiondesk_memory_context,
     extract_user_facts,
     normalize_session_id,
+    model_generate_response,
     route_remote_command,
     run_trademaster_review,
     system_health,
     tool_state_for_plan,
 )
+
+
+class FakeModelRouter:
+    def route(self, *, task, seat_plan, memory_context):
+        return {
+            "ok": True,
+            "answer": "OK",
+            "stage": "model_router",
+            "execution": {"model": "anthropic/claude-fable-5", "attempts": [], "fallback_used": False},
+        }
 
 
 def test_session_store_persists_messages(tmp_path):
@@ -40,6 +51,40 @@ def test_backend_health_reports_persistent_routes():
     assert "fusiondesk" in health["routes"]
     assert "trademaster" in health["routes"]
     assert health["sessionStoreReady"] is True
+
+
+def test_server_exposes_conventional_health_alias():
+    source = Path("dashboard/server.py").read_text()
+
+    assert 'path in {"/health", "/api/health"}' in source
+
+
+def test_model_generate_response_uses_registered_model_router():
+    result = model_generate_response(
+        {"model": "anthropic/claude-fable-5", "prompt": "Say OK"},
+        model_router=FakeModelRouter(),
+    )
+
+    assert result == {
+        "ok": True,
+        "model": "anthropic/claude-fable-5",
+        "text": "OK",
+        "error": "",
+        "raw": {
+            "execution": {"model": "anthropic/claude-fable-5", "attempts": [], "fallback_used": False},
+            "stage": "model_router",
+        },
+        "status": "success",
+    }
+
+
+def test_model_generate_response_rejects_inactive_model_as_json():
+    result = model_generate_response({"model": "anthropic/not-real", "prompt": "Say OK"})
+
+    assert result["ok"] is False
+    assert result["status"] == "inactive_model"
+    assert result["text"] == ""
+    assert result["error"]
 
 
 def test_remote_trademaster_routes_to_fusiondesk(monkeypatch):

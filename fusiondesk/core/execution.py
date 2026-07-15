@@ -19,9 +19,10 @@ MODEL_REGISTRY_PATH = Path(__file__).resolve().parents[1] / "registry" / "models
 
 DEFAULT_MODEL_PRIORITY = [
     "openai/gpt-4o-mini",
-    "google/gemini-2.0-flash-001",
+    "google/gemini-2.5-flash",
     "deepseek/deepseek-chat",
-    "anthropic/claude-3.5-sonnet:beta",
+    "openai/gpt-4o",
+    "anthropic/claude-sonnet-5",
     "anthropic/claude-fable-5",
 ]
 
@@ -111,6 +112,15 @@ def resolve_executable_model(model: str) -> str | None:
     if not _is_executable_model(item):
         return None
     return str(item["provider_model"])
+
+
+def model_max_output_tokens(model: str) -> int:
+    item = _model_lookup().get(str(model).casefold()) or {}
+    value = item.get("max_output_tokens", 4096)
+    try:
+        return max(1, min(int(value), 16_384))
+    except (TypeError, ValueError):
+        return 4096
 
 
 MODEL_PRIORITY = active_fallback_chain()
@@ -347,6 +357,7 @@ class OpenRouterConnector:
         payload = {
             "model": provider_model,
             "messages": messages,
+            "max_tokens": model_max_output_tokens(provider_model),
             "stream": False,
         }
         req = urllib.request.Request(
@@ -391,6 +402,7 @@ class OpenRouterConnector:
         payload = {
             "model": provider_model,
             "messages": messages,
+            "max_tokens": model_max_output_tokens(provider_model),
             "stream": True,
         }
         req = urllib.request.Request(
@@ -634,7 +646,7 @@ class ExecutionEngine:
 
         global_fallback = [] if plan.get("strict_preferred_models") else active_fallback_chain()
         candidates = []
-        for model in preferred_models + global_fallback + planned_models:
+        for model in preferred_models + planned_models + global_fallback:
             if model not in candidates:
                 candidates.append(model)
         return candidates

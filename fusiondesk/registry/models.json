@@ -3,19 +3,21 @@
   "policy": "Only status=active models may be executed. Internal seat labels must resolve through this registry before provider calls.",
   "fallback_chain": [
     "openai/gpt-4o-mini",
-    "google/gemini-2.0-flash-001",
+    "google/gemini-2.5-flash",
     "deepseek/deepseek-chat",
-    "anthropic/claude-3.5-sonnet:beta",
+    "openai/gpt-4o",
+    "anthropic/claude-sonnet-5",
     "anthropic/claude-fable-5"
   ],
   "models": [
     {
       "label": "Sonnet",
       "seat": "claude-sonnet",
-      "provider_model": "anthropic/claude-3.5-sonnet:beta",
+      "provider_model": "anthropic/claude-sonnet-5",
       "status": "active",
       "connector": "openrouter",
-      "aliases": ["sonnet", "claude-sonnet", "anthropic/claude-3.5-sonnet:beta"]
+      "max_output_tokens": 4096,
+      "aliases": ["sonnet", "claude-sonnet", "claude-sonnet-5", "anthropic/claude-sonnet-5"]
     },
     {
       "label": "ChatGPT",
@@ -23,15 +25,17 @@
       "provider_model": "openai/gpt-4o",
       "status": "active",
       "connector": "openrouter",
+      "max_output_tokens": 4096,
       "aliases": ["chatgpt", "gpt-4.1", "gpt-4o", "openai/gpt-4o"]
     },
     {
       "label": "Gemini Flash",
       "seat": "gemini-2.5-flash",
-      "provider_model": "google/gemini-2.0-flash-001",
+      "provider_model": "google/gemini-2.5-flash",
       "status": "active",
       "connector": "openrouter",
-      "aliases": ["gemini", "gemini-2.5-flash", "gemini-2.0-flash", "google/gemini-2.0-flash-001"]
+      "max_output_tokens": 4096,
+      "aliases": ["gemini", "gemini-2.5-flash", "google/gemini-2.5-flash"]
     },
     {
       "label": "ChatGPT Mini",
@@ -39,6 +43,7 @@
       "provider_model": "openai/gpt-4o-mini",
       "status": "active",
       "connector": "openrouter",
+      "max_output_tokens": 2048,
       "aliases": ["gpt-4.1-mini", "gpt-4o-mini", "openai/gpt-4o-mini", "claude-haiku"]
     },
     {
@@ -47,6 +52,7 @@
       "provider_model": "deepseek/deepseek-chat",
       "status": "active",
       "connector": "openrouter",
+      "max_output_tokens": 4096,
       "aliases": ["deepseek", "deepseek-chat", "deepseek/deepseek-chat"]
     },
     {
@@ -71,6 +77,7 @@
       "provider_model": "anthropic/claude-fable-5",
       "status": "active",
       "connector": "openrouter",
+      "max_output_tokens": 4096,
       "aliases": ["fable", "fable-5", "claude-fable-5", "anthropic/claude-fable-5"]
     },
     {

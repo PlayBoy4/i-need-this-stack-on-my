@@ -78,6 +78,25 @@ def test_connector_aware_routing():
     assert "openrouter" in result["connectors"]
 
 
+def test_marketing_does_not_false_match_live_market_connector():
+    result = engine().assign(
+        task="write a marketing campaign",
+        selected_skill="marketing.campaign_planning",
+    )
+
+    assert "polygon_io" not in result["connectors"]
+
+
+def test_default_seat_pool_only_uses_executable_profiles():
+    result = engine().assign(
+        task="write a marketing campaign",
+        selected_skill="marketing.campaign_planning",
+    )
+
+    models = {assignment["model"] for assignment in result["seat_assignments"]}
+    assert not models & {"claude-opus", "gemini-2.5-pro", "qwen-local", "godmode-local"}
+
+
 def test_cheapest_mode():
     result = engine().assign(
         task="code review this small diff",

@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_SKILL_REGISTRY = ROOT / "skills" / "registry.json"
 DEFAULT_CONNECTOR_REGISTRY = ROOT / "connectors" / "registry.json"
 DEFAULT_MODEL_PROFILES = ROOT / "models" / "profiles.json"
+DEFAULT_EXECUTION_MODELS = ROOT / "registry" / "models.json"
 
 
 @dataclass(frozen=True)
@@ -88,6 +89,17 @@ class ModelCatalog:
             if profile.get("id") == model_id:
                 return profile
         raise KeyError(f"Unknown FusionDesk model profile: {model_id}")
+
+    def executable_profile_ids(self, path: Path | None = None) -> set[str]:
+        registry = _load_json(path or DEFAULT_EXECUTION_MODELS)
+        active_ids: set[str] = set()
+        for model in registry.get("models", []):
+            if model.get("status") != "active":
+                continue
+            for value in (model.get("seat"), *(model.get("aliases") or [])):
+                if value:
+                    active_ids.add(str(value))
+        return {str(profile.get("id")) for profile in self.profiles if profile.get("id") in active_ids}
 
 
 def _load_json(path: Path) -> dict[str, Any]:

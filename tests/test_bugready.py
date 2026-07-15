@@ -88,8 +88,8 @@ def test_bugready_detects_repeated_model_fallback():
         **healthy_snapshot(),
         "model_health": {
             "last_execution": {"ok": True},
-            "fallback_chain": ["openai/gpt-4o-mini", "google/gemini-2.0-flash-001", "deepseek/deepseek-chat"],
-            "failed_models": ["openai/gpt-4o-mini", "google/gemini-2.0-flash-001"],
+            "fallback_chain": ["openai/gpt-4o-mini", "google/gemini-2.5-flash", "deepseek/deepseek-chat"],
+            "failed_models": ["openai/gpt-4o-mini", "google/gemini-2.5-flash"],
         },
     }
 

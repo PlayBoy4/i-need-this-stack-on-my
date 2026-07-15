@@ -403,6 +403,7 @@ class MissionRuntime:
         mission = self.create_mission(user_goal)
         if reality_context:
             mission["reality_context"] = reality_context
+            mission["reality_context_is_audit"] = is_reality_context_command(user_goal)
             mission.setdefault("progress_events", []).append(
                 self._event(
                     "reality_context.collected",
@@ -718,11 +719,16 @@ class MissionRuntime:
         return ""
 
     def _judge_runtime_step(self, step_id: str, mission: dict[str, Any]) -> dict[str, Any]:
-        prompt = f"Judge and finalize this mission: {mission.get('user_goal')}"
-        if mission.get("reality_context"):
+        prompt = (
+            f"Judge and finalize this mission: {mission.get('user_goal')}\n"
+            "Return only the finalized user-facing deliverable. Do not include review notes, analysis, "
+            "a preamble, or a description of your judging process. Follow the user's requested format exactly."
+        )
+        if mission.get("reality_context_is_audit"):
             prompt = (
                 "Judge and finalize this Reality Context audit. Preserve the exact required output fields, "
                 "separate FACT, INFERENCE, and UNKNOWN, and keep claims grounded in the supplied evidence only. "
+                "Return only the finalized audit, without review notes or a judging preamble. "
                 f"Mission: {mission.get('user_goal')}"
             )
         return self._runtime_step(
@@ -1121,7 +1127,7 @@ class MissionRuntime:
         preferred_models = [
             judge_model,
             "gpt-4.1",
-            "gemini-2.0-flash",
+            "gemini-2.5-flash",
             "deepseek-chat",
             "gpt-4.1-mini",
         ]
@@ -1163,7 +1169,7 @@ class MissionRuntime:
         return "\n\n".join(parts)
 
     def _default_model_prompt(self, mission: dict[str, Any], goal: str) -> str:
-        if mission.get("reality_context"):
+        if mission.get("reality_context_is_audit"):
             return build_reality_audit_prompt(goal, mission["reality_context"])
         return goal
 
@@ -1290,7 +1296,7 @@ class MissionRuntime:
         draft = draft_execution.get("answer") or draft_execution.get("message") or ""
         runtime_proof = self._judge_runtime_proof_context(mission)
         instruction = "As judge, resolve weak spots, remove unsupported claims, and return the final user-facing deliverable."
-        if mission.get("reality_context"):
+        if mission.get("reality_context_is_audit"):
             instruction = (
                 "As judge, return the final Reality Context audit using the exact fields: audit_status, repository, "
                 "runtime_components, execution_path, evidence, failures, bypasses, proposed_next_repair, validation_plan, "

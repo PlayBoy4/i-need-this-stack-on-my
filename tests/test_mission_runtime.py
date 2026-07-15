@@ -73,7 +73,7 @@ class FakeExecutionEngine:
                 provider_model = {
                     "claude-fable-5": "anthropic/claude-fable-5",
                     "gpt-4.1": "openai/gpt-4o",
-                    "gemini-2.0-flash": "google/gemini-2.0-flash-001",
+                    "gemini-2.5-flash": "google/gemini-2.5-flash",
                     "deepseek-chat": "deepseek/deepseek-chat",
                     "gpt-4.1-mini": "openai/gpt-4o-mini",
                 }[model]
@@ -228,7 +228,8 @@ def test_mission_engine_calls_seat_assignment_and_execution(tmp_path):
     assert seat_engine.calls[0]["task"] == "Build a landing page for my daycare"
     assert len(execution_engine.calls) == 2
     assert execution_engine.calls[0]["task"] == "Build a landing page for my daycare"
-    assert execution_engine.calls[1]["task"] == "Judge and finalize this mission: Build a landing page for my daycare"
+    assert execution_engine.calls[1]["task"].startswith("Judge and finalize this mission: Build a landing page for my daycare")
+    assert "Return only the finalized user-facing deliverable" in execution_engine.calls[1]["task"]
     assert execution_engine.calls[1]["plan"]["seat_assignments"] == [
         {
             "seat": "judge",
@@ -239,7 +240,7 @@ def test_mission_engine_calls_seat_assignment_and_execution(tmp_path):
     assert execution_engine.calls[1]["plan"]["preferred_models"] == [
         "claude-fable-5",
         "gpt-4.1",
-        "gemini-2.0-flash",
+        "gemini-2.5-flash",
         "deepseek-chat",
         "gpt-4.1-mini",
     ]
