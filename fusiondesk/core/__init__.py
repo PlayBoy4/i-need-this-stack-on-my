@@ -23,6 +23,14 @@ from .coding_runtime import (
 )
 from .connectors import Connector, ConnectorRequest, ConnectorResponse
 from .executive_command_center import ExecutiveCommandCenter
+from .executive_view import (
+    CapabilityOfficeState,
+    EngineeringOfficeState,
+    ExecutiveState,
+    ExecutiveView,
+    ResearchOfficeState,
+    VoiceCommandContract,
+)
 from .execution import ExecutionEngine
 from .flint_retrieval import FlintRetrieval
 from .internet_intelligence import (
@@ -73,7 +81,11 @@ __all__ = [
     "ConnectorCatalog",
     "ConnectorRequest",
     "ConnectorResponse",
+    "CapabilityOfficeState",
+    "EngineeringOfficeState",
     "ExecutiveCommandCenter",
+    "ExecutiveState",
+    "ExecutiveView",
     "ExecutionEngine",
     "FailureReason",
     "FlintRetrieval",
@@ -92,6 +104,7 @@ __all__ = [
     "PresenceEvent",
     "PresenceState",
     "RealityContextCollector",
+    "ResearchOfficeState",
     "ResearchFinding",
     "ResearchQuery",
     "ResearchResult",
@@ -110,6 +123,7 @@ __all__ = [
     "VerificationRequest",
     "VerificationResult",
     "VerificationState",
+    "VoiceCommandContract",
     "is_reality_context_command",
     "repair_level_for_action",
 ]

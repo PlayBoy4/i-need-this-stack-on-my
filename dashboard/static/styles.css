@@ -185,6 +185,52 @@ h2 { margin: 0 0 10px; font-size: 18px; letter-spacing: 0; }
 
 .view { display: none; }
 .view.active { display: block; }
+.executive-status-header {
+  display: grid;
+  grid-template-columns: minmax(240px, 0.7fr) minmax(0, 1.3fr);
+  gap: 18px;
+  align-items: end;
+  margin-bottom: 18px;
+  padding: 4px 0 16px;
+  border-bottom: 1px solid rgba(115,239,255,0.24);
+}
+.executive-identity h2 {
+  margin: 3px 0 8px;
+  font-size: 26px;
+}
+.executive-identity p:last-child {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.executive-status-strip {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  border: 1px solid rgba(115,239,255,0.22);
+  border-radius: 8px;
+  background: rgba(0, 8, 18, 0.62);
+}
+.executive-status-strip > div {
+  min-width: 0;
+  padding: 11px;
+  border-right: 1px solid rgba(115,239,255,0.16);
+}
+.executive-status-strip > div:last-child { border-right: 0; }
+.executive-status-strip span,
+.executive-status-strip strong {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.executive-status-strip span {
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 900;
+  text-transform: uppercase;
+}
+.executive-status-strip strong {
+  margin-top: 5px;
+  font-size: 12px;
+  line-height: 1.35;
+}
 .command-center-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 340px;
@@ -229,6 +275,9 @@ h2 { margin: 0 0 10px; font-size: 18px; letter-spacing: 0; }
   gap: 10px;
   position: relative;
   z-index: 1;
+  max-height: 720px;
+  overflow: auto;
+  padding-right: 4px;
 }
 .stream-row {
   display: grid;
@@ -274,7 +323,6 @@ h2 { margin: 0 0 10px; font-size: 18px; letter-spacing: 0; }
 .presence-core.mission {
   border-color: rgba(115,239,255,0.72);
   background: rgba(66,245,255,0.2);
-  animation: presencePulse 1.8s ease-in-out infinite;
 }
 .presence-core.warning {
   border-color: rgba(255,209,102,0.72);
@@ -286,9 +334,65 @@ h2 { margin: 0 0 10px; font-size: 18px; letter-spacing: 0; }
   background: rgba(255,84,112,0.2);
   box-shadow: 0 0 24px rgba(255,84,112,0.28);
 }
-@keyframes presencePulse {
-  0%, 100% { transform: scale(1); box-shadow: 0 0 18px rgba(66,245,255,0.16); }
-  50% { transform: scale(1.035); box-shadow: 0 0 34px rgba(66,245,255,0.34); }
+.office-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+.executive-office {
+  min-width: 0;
+}
+.office-content {
+  display: grid;
+  gap: 14px;
+  position: relative;
+  z-index: 1;
+  max-height: 480px;
+  overflow: auto;
+  padding-right: 4px;
+}
+.office-section {
+  display: grid;
+  gap: 8px;
+}
+.office-section h3 {
+  margin: 0;
+  color: var(--cyan);
+  font-size: 11px;
+  text-transform: uppercase;
+}
+.office-record {
+  min-width: 0;
+  padding: 10px 11px;
+  border-left: 2px solid rgba(115,239,255,0.42);
+  background: rgba(0, 8, 18, 0.52);
+}
+.office-record p {
+  margin: 0;
+  color: #d9fbff;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.office-record p + p,
+.office-record strong + p {
+  margin-top: 8px;
+}
+.office-record strong,
+.office-record small {
+  display: block;
+  overflow-wrap: anywhere;
+}
+.office-record strong { color: var(--cyan); }
+.office-record small {
+  margin-top: 7px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+.research-office-detail {
+  margin-bottom: 18px;
+}
+.research-office-detail .office-content {
+  max-height: 660px;
 }
 .presence-events {
   display: grid;
@@ -838,7 +942,9 @@ code {
   .shell { grid-template-columns: 1fr; }
   .sidebar { position: static; border-right: 0; border-bottom: 1px solid var(--line); }
   nav { grid-template-columns: repeat(6, 1fr); }
-  .topbar, .chat-layout, .command-center-layout, .proof-grid, .grid, .brain-layout, .flint-hero, .seat-layout, .mission-layout, .mission-task, .health-row, .model-row { grid-template-columns: 1fr; }
+  .topbar, .chat-layout, .command-center-layout, .executive-status-header, .office-grid, .proof-grid, .grid, .brain-layout, .flint-hero, .seat-layout, .mission-layout, .mission-task, .health-row, .model-row { grid-template-columns: 1fr; }
+  .executive-status-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .executive-status-strip > div { border-bottom: 1px solid rgba(115,239,255,0.16); }
   .topbar { align-items: start; }
   .reactor { width: 92px; height: 92px; }
   .feature-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }

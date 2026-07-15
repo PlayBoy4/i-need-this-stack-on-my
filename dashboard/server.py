@@ -31,6 +31,7 @@ if str(ROOT) not in sys.path:
 from fusiondesk.core import (
     BugReadyAgent,
     ExecutiveCommandCenter,
+    ExecutiveView,
     MissionRuntime,
     PresenceEngine,
     RealityContextCollector,
@@ -197,6 +198,7 @@ class SessionStore:
 SESSION_STORE = SessionStore(SESSION_STORE_PATH)
 MISSION_RUNTIME = MissionRuntime.load()
 EXECUTIVE_COMMAND_CENTER = ExecutiveCommandCenter(mission_runtime=MISSION_RUNTIME)
+EXECUTIVE_VIEW = ExecutiveView()
 BUGREADY_AGENT = BugReadyAgent(INCIDENT_STORE_PATH)
 TELEGRAM_SERVICE = None
 
@@ -806,6 +808,46 @@ def presence_snapshot() -> dict:
     }
 
 
+def executive_view_snapshot(
+    *,
+    command_id: str | None = None,
+    mission_id: str | None = None,
+    command_center: ExecutiveCommandCenter | None = None,
+    runtime: MissionRuntime | None = None,
+    health: dict | None = None,
+) -> dict:
+    """Return a read-only Executive projection from persisted runtime records."""
+    center = command_center or EXECUTIVE_COMMAND_CENTER
+    mission_runtime = runtime or MISSION_RUNTIME
+    command = center.get_command(command_id) if command_id else None
+    if command is None and not command_id:
+        commands = center.list_commands()
+        if commands:
+            command = center.get_command(str(commands[0].get("id") or ""))
+
+    selected_mission_id = mission_id or ((command or {}).get("mission") or {}).get("id") or (command or {}).get("mission_id")
+    mission = mission_runtime.get_mission(str(selected_mission_id)) if selected_mission_id else None
+    if mission is None and command:
+        mission = command.get("mission") or None
+
+    executive = EXECUTIVE_VIEW.build(
+        command=command,
+        mission=mission,
+        system_health=health if health is not None else system_health(),
+    )
+    return {
+        "ok": True,
+        "executive": executive.to_dict(),
+        "command_id": (command or {}).get("id"),
+        "mission_id": (mission or {}).get("id"),
+        "source": {
+            "command": "ExecutiveCommandCenter persisted command memory" if command else None,
+            "mission": "MissionRuntime persisted mission memory" if mission else None,
+            "timeline": "mission.progress_events",
+        },
+    }
+
+
 def diagnostics_snapshot(extra: dict | None = None) -> dict:
     try:
         current_health = system_health()
@@ -947,12 +989,21 @@ def mission_response(
     return {"ok": True, "mission": mission, "command": command}
 
 
-def executive_command_response(payload: dict, command_center: ExecutiveCommandCenter | None = None) -> dict:
+def executive_command_response(
+    payload: dict,
+    command_center: ExecutiveCommandCenter | None = None,
+    health: dict | None = None,
+) -> dict:
     user_goal = str(payload.get("user_goal") or payload.get("goal") or payload.get("command") or "").strip()
     if not user_goal:
         return {"ok": False, "message": "user_goal is required."}
     command = (command_center or EXECUTIVE_COMMAND_CENTER).run_command(user_goal)
-    return {"ok": True, "command": command}
+    executive = EXECUTIVE_VIEW.build(
+        command=command,
+        mission=command.get("mission") or None,
+        system_health=health or {},
+    )
+    return {"ok": True, "command": command, "executive": executive.to_dict()}
 
 
 def mission_lifecycle_response(
@@ -1579,6 +1630,35 @@ class Handler(BaseHTTPRequestHandler):
             trace("stream.client_disconnected", error=str(exc))
             return False
 
+    def send_executive_event_stream(self, payload: dict) -> None:
+        """Replay persisted Executive events once; this is not a synthetic live loop."""
+        self.send_response(200)
+        self.send_header("content-type", "text/event-stream")
+        self.send_header("cache-control", "no-store, max-age=0")
+        self.send_header("connection", "close")
+        self.end_headers()
+        executive = payload.get("executive") or {}
+        for event in executive.get("timeline") or []:
+            event_id = str(event.get("event_id") or "")
+            body = json.dumps(event, separators=(",", ":"))
+            try:
+                if event_id:
+                    self.wfile.write(f"id: {event_id}\n".encode("utf-8"))
+                self.wfile.write(b"event: executive.event\n")
+                self.wfile.write(f"data: {body}\n\n".encode("utf-8"))
+                self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, OSError) as exc:
+                trace("executive.events.client_disconnected", error=str(exc))
+                return
+        snapshot = json.dumps(executive, separators=(",", ":"))
+        try:
+            self.wfile.write(b"event: executive.snapshot\n")
+            self.wfile.write(f"data: {snapshot}\n\n".encode("utf-8"))
+            self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, OSError) as exc:
+            trace("executive.events.client_disconnected", error=str(exc))
+        self.close_connection = True
+
     def stream_fusiondesk_chat(self, prompt: str, session_id: str | None = None) -> None:
         task = fusiondesk_task_from_prompt(prompt)
         trace("stream.executive.start", task=task)
@@ -1652,6 +1732,22 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/executive":
             self.send_json(EXECUTIVE_COMMAND_CENTER.dashboard_snapshot(system_health()))
+            return
+        if path == "/api/executive/view":
+            self.send_json(
+                executive_view_snapshot(
+                    command_id=(query.get("command_id") or [None])[0],
+                    mission_id=(query.get("mission_id") or [None])[0],
+                )
+            )
+            return
+        if path == "/api/executive/events":
+            self.send_executive_event_stream(
+                executive_view_snapshot(
+                    command_id=(query.get("command_id") or [None])[0],
+                    mission_id=(query.get("mission_id") or [None])[0],
+                )
+            )
             return
         if path == "/api/executive/commands":
             self.send_json({"ok": True, "commands": EXECUTIVE_COMMAND_CENTER.list_commands()})

@@ -8,6 +8,8 @@ const state = {
   streaming: false,
   currentMission: null,
   currentExecutiveCommand: null,
+  executiveView: null,
+  executiveEventSource: null,
   activeIncident: null,
 };
 
@@ -273,7 +275,12 @@ async function loadExecutiveDashboard() {
   const lastCommandId = data.last_command?.id;
   if (lastCommandId) {
     const command = await api(`/api/executive/commands/${encodeURIComponent(lastCommandId)}`);
-    if (command.ok) renderExecutiveCommand(command.command);
+    if (command.ok) {
+      renderExecutiveCommand(command.command);
+      await loadExecutiveView(lastCommandId);
+    }
+  } else {
+    await loadExecutiveView();
   }
 }
 
@@ -318,7 +325,10 @@ function renderExecutiveDashboard(data) {
   document.querySelectorAll(".executive-command-row").forEach((button) => {
     button.addEventListener("click", async () => {
       const command = await api(`/api/executive/commands/${encodeURIComponent(button.dataset.commandId)}`);
-      if (command.ok) renderExecutiveCommand(command.command);
+      if (command.ok) {
+        renderExecutiveCommand(command.command);
+        await loadExecutiveView(button.dataset.commandId);
+      }
     });
   });
 }
@@ -348,7 +358,6 @@ function renderExecutiveCommand(command) {
     </div>
   `;
   renderWorkspaceResult(command);
-  renderMissionStream(command);
 }
 
 function renderWorkspaceResult(command) {
@@ -367,52 +376,162 @@ function renderWorkspaceResult(command) {
   `;
 }
 
-function renderMissionStream(command) {
+async function loadExecutiveView(commandId = null) {
+  const query = commandId ? `?command_id=${encodeURIComponent(commandId)}` : "";
+  const data = await api(`/api/executive/view${query}`);
+  if (!data.ok) return;
+  renderExecutiveView(data.executive || {});
+  startExecutiveEventStream(commandId, data.mission_id || null);
+}
+
+function startExecutiveEventStream(commandId, missionId) {
+  if (!window.EventSource) return;
+  if (state.executiveEventSource) state.executiveEventSource.close();
+  const query = commandId
+    ? `?command_id=${encodeURIComponent(commandId)}`
+    : missionId
+      ? `?mission_id=${encodeURIComponent(missionId)}`
+      : "";
+  const source = new EventSource(`/api/executive/events${query}`);
+  state.executiveEventSource = source;
+  source.addEventListener("executive.snapshot", (event) => {
+    try {
+      renderExecutiveView(JSON.parse(event.data));
+    } finally {
+      source.close();
+      if (state.executiveEventSource === source) state.executiveEventSource = null;
+    }
+  });
+  source.onerror = () => {
+    source.close();
+    if (state.executiveEventSource === source) state.executiveEventSource = null;
+  };
+}
+
+function renderExecutiveView(executive) {
+  state.executiveView = executive;
+  const mission = executive.current_mission || {};
+  const health = executive.system_health || {};
+  const model = executive.model_truth || {};
+  $("executiveHeaderMission").textContent = mission.user_goal || "No current mission.";
+  $("executiveHeaderState").textContent = executive.mission_state || "Idle";
+  $("executiveHeaderHealth").textContent = health.ok === true ? "Healthy" : health.ok === false ? "Degraded" : "Unknown";
+  $("executiveHeaderModel").textContent = model.actual_model
+    ? `${model.requested_model || "not recorded"} → ${model.selected_model || "not recorded"} → ${model.actual_model}`
+    : model.status === "NOT_RECORDED" ? "Requested: not recorded → selected: not recorded → actual: not recorded" : "Not used";
+  $("executiveHeaderFallback").textContent = model.actual_model
+    ? model.fallback
+      ? `Used · ${model.fallback_reason || "reason not recorded"}`
+      : "Not used"
+    : model.status === "NOT_RECORDED" ? `Unknown · ${model.fallback_reason}` : "Not applicable";
+  $("executiveHeaderVerification").textContent = executive.verification_state || "Unknown";
+  renderMissionTimeline(executive.timeline || []);
+  renderResearchOffice(executive.research_office || {});
+  renderCapabilityOffice(executive.capability_office || {});
+  renderRecommendationPanel(executive.recommendations || []);
+  renderEngineeringOffice(executive.engineering_office || {});
+}
+
+function renderMissionTimeline(events) {
   if (!$("missionStream")) return;
-  const mission = command?.mission || {};
-  const rows = [];
-  (command?.loop || []).forEach((item) => {
-    rows.push({
-      type: item.stage === "reality_context" ? "Reality Context" : "Executive",
-      label: item.stage || "executive",
-      status: item.status || "recorded",
-      detail: item.summary || item.notes || item.mission_id || item.context_collected_at || "",
-    });
-  });
-  (mission.progress_events || []).forEach((event) => {
-    const stage = event.stage || event.event_type || "mission.event";
-    rows.push({
-      type: stage.startsWith("runtime") || stage.startsWith("step") ? "Runtime" : stage.startsWith("mission.failed") ? "Failure" : stage.startsWith("mission.completed") ? "Completion" : stage.startsWith("reality_context") ? "Reality Context" : "Mission",
-      label: stage,
-      status: stage.includes("failed") ? "failed" : "recorded",
-      detail: event.message || event.path || event.step_id || "",
-    });
-  });
-  ((mission.execution || {}).runtime_steps || []).forEach((step) => {
-    rows.push({
-      type: step.approval_required || step.status === "waiting_for_approval" ? "Approval" : "Runtime",
-      label: `${step.step_id || "step"} · ${step.step_type || "runtime"}`,
-      status: step.status || "unknown",
-      detail: step.error || step.runtime || "",
-    });
-  });
-  if (mission.approvals_required) {
-    rows.push({ type: "Approval", label: "approval_required", status: "waiting", detail: "Mission requires approval before automatic repair or protected actions." });
-  }
-  $("missionStream").innerHTML = rows.map((row) => `
-    <div class="stream-row ${streamClass(row.status)}">
-      <span>${escapeHtml(row.type)}</span>
-      <strong>${escapeHtml(row.label)}</strong>
-      <small>${escapeHtml(row.status)}${row.detail ? ` · ${escapeHtml(row.detail)}` : ""}</small>
+  $("missionStream").innerHTML = events.map((event) => `
+    <div class="stream-row ${streamClass(event.status)}">
+      <span>${escapeHtml(event.phase || "Executive")}</span>
+      <strong>${escapeHtml(event.source_event || "runtime.event")}</strong>
+      <small>
+        ${escapeHtml(formatEventTime(event.timestamp))} · ${escapeHtml(event.status || "RECORDED")}
+        · evidence ${escapeHtml(event.evidence_reference || "not recorded")}
+        · source ${escapeHtml(event.source || "not recorded")}
+        ${event.message ? `<br>${escapeHtml(event.message)}` : ""}
+      </small>
     </div>
-  `).join("") || `<p class="muted">No mission lifecycle events recorded yet.</p>`;
+  `).join("") || `<p class="muted">No persisted mission events recorded.</p>`;
+}
+
+function renderResearchOffice(office) {
+  const html = [
+    renderOfficeSection("Queries", office.active_research || [], (item) => `${item.query || "Query not recorded"} · ${item.provider || "provider not recorded"}`),
+    renderOfficeSection("Sources", office.sources_found || [], (item) => `${item.title || item.url || item.source_id || "Source"} · ${item.freshness || "freshness unknown"}`),
+    renderOfficeSection("Findings", office.findings || [], (item) => `${item.classification || "UNKNOWN"} · ${truncateText(item.statement || "", 260)}`),
+    renderOfficeSection("Flint Memories", office.flint_memories || [], (item) => `${item.record_id || "record"} · ${item.source_event || "memory event"}`),
+    renderOfficeSection("Unknowns", office.unknowns || [], (item) => truncateText(typeof item === "string" ? item : JSON.stringify(item), 260)),
+  ].filter(Boolean).join("");
+  const empty = `<p class="muted">No research activity recorded for this mission.</p>`;
+  if ($("researchOfficePanel")) $("researchOfficePanel").innerHTML = html || empty;
+  if ($("researchOfficeDetail")) $("researchOfficeDetail").innerHTML = html || empty;
+}
+
+function renderCapabilityOffice(office) {
+  if (!$("capabilityOfficePanel")) return;
+  const html = [
+    renderOfficeSection("Resolved", office.resolved_capability || [], (item) => `${item.requested_capability || item.requirement_id || "capability"} → ${item.selected_capability || "unavailable"} · ${item.status || "UNKNOWN"} · ${item.adapter || "no adapter"} / ${item.runtime || "no runtime"} / ${item.connector || "no connector"}`),
+    renderOfficeSection("Missing Dependencies", office.missing_dependencies || [], (item) => `${item.type || "dependency"} · ${item.dependency || item.capability_id || "not recorded"}`),
+    renderOfficeSection("Next Setup Actions", office.recommendations || [], (item) => `${item.capability_id || "capability"} · ${item.recommendation || ""}`),
+  ].filter(Boolean).join("");
+  $("capabilityOfficePanel").innerHTML = html || `<p class="muted">No capability resolution recorded for this mission.</p>`;
+}
+
+function renderRecommendationPanel(recommendations) {
+  if (!$("recommendationPanel")) return;
+  $("recommendationPanel").innerHTML = recommendations.map((item) => `
+    <div class="office-record">
+      <strong>${escapeHtml(item.verification_state || "UNKNOWN")}</strong>
+      <p>${escapeHtml(truncateText(item.recommendation || "", 1200))}</p>
+      <small>Confidence ${escapeHtml(item.confidence ?? "not recorded")} · next ${escapeHtml(formatOfficeValue(item.next_action))}</small>
+      <small>Evidence ${escapeHtml((item.evidence || []).join(", ") || "not recorded")}</small>
+    </div>
+  `).join("") || `<p class="muted">No verified recommendation recorded.</p>`;
+}
+
+function renderEngineeringOffice(office) {
+  if (!$("engineeringTicketPanel")) return;
+  if (!office.detected_issue) {
+    $("engineeringTicketPanel").innerHTML = `<p class="muted">No verified engineering ticket recorded.</p>`;
+    return;
+  }
+  $("engineeringTicketPanel").innerHTML = `
+    <div class="office-record">
+      <strong>${escapeHtml(office.ticket_state || "OPEN")}</strong>
+      <p><b>Issue</b><br>${escapeHtml(office.detected_issue)}</p>
+      <p><b>Proposed implementation</b><br>${escapeHtml(office.suggested_fix || "Not recorded")}</p>
+      <p><b>Validation</b><br>${escapeHtml(formatOfficeValue(office.validation_status))}</p>
+      <small>Evidence ${escapeHtml(formatOfficeValue(office.evidence))}</small>
+    </div>
+  `;
+}
+
+function renderOfficeSection(title, items, describe) {
+  if (!items.length) return "";
+  return `
+    <section class="office-section">
+      <h3>${escapeHtml(title)}</h3>
+      ${items.slice(0, 8).map((item) => `<div class="office-record"><p>${escapeHtml(describe(item))}</p></div>`).join("")}
+    </section>
+  `;
+}
+
+function formatOfficeValue(value) {
+  if (Array.isArray(value)) return value.map((item) => typeof item === "string" ? item : JSON.stringify(item)).join(" · ");
+  if (value && typeof value === "object") return JSON.stringify(value);
+  return String(value ?? "not recorded");
+}
+
+function truncateText(value, limit) {
+  const text = String(value || "");
+  return text.length > limit ? `${text.slice(0, limit)}…` : text;
+}
+
+function formatEventTime(value) {
+  if (!value) return "timestamp not recorded";
+  const parsed = new Date(value);
+  return Number.isNaN(parsed.getTime()) ? String(value) : parsed.toLocaleString();
 }
 
 function streamClass(status) {
   const normalized = String(status || "").toLowerCase();
   if (normalized.includes("fail") || normalized.includes("error")) return "failed";
-  if (normalized.includes("approval") || normalized.includes("waiting")) return "warning";
-  if (normalized.includes("complete") || normalized.includes("recorded")) return "complete";
+  if (normalized.includes("approval") || normalized.includes("waiting") || normalized.includes("review")) return "warning";
+  if (normalized.includes("complete") || normalized.includes("recorded") || normalized.includes("verified")) return "complete";
   return "active";
 }
 
@@ -941,6 +1060,7 @@ $("executiveForm").addEventListener("submit", async (event) => {
     return;
   }
   renderExecutiveCommand(data.command);
+  if (data.executive) renderExecutiveView(data.executive);
   $("executiveGoal").value = "";
   await Promise.allSettled([loadExecutiveDashboard(), loadMissions(), loadPresence()]);
 });
@@ -1024,5 +1144,3 @@ setupVoiceRecognition();
 getSessionId();
 loadSession();
 refresh();
-setInterval(refresh, 8000);
-setInterval(loadSession, 12000);

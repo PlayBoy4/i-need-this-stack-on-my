@@ -67,7 +67,14 @@ class PresenceEngine:
         "reality_context.collected": ("context_ready", "mission", "info"),
         "workflow.generated": ("planning", "mission", "info"),
         "capability.resolving": ("understanding", "mission", "info"),
+        "capability.discovery.started": ("understanding", "mission", "info"),
+        "capability.match.found": ("thinking", "mission", "info"),
         "capability.selected": ("thinking", "mission", "info"),
+        "capability.fallback.selected": ("thinking", "mission", "warning"),
+        "capability.unavailable": ("degraded", "mission", "warning"),
+        "capability.execution.ready": ("assigned", "mission", "info"),
+        "research.started": ("researching", "mission", "info"),
+        "research.completed": ("context_ready", "mission", "info"),
         "memory.retrieved": ("memory_active", "mission", "info"),
         "seat.assigned": ("assigned", "mission", "info"),
         "model.selected": ("model_selected", "mission", "info"),
@@ -82,12 +89,20 @@ class PresenceEngine:
         "judge.started": ("judging", "mission", "info"),
         "judge.running": ("judging", "mission", "info"),
         "judge.completed": ("judged", "mission", "info"),
+        "verification.started": ("verifying", "mission", "info"),
+        "verification.evidence.collected": ("verifying", "mission", "info"),
+        "verification.passed": ("verified", "mission", "info"),
+        "verification.failed": ("failed", "mission", "error"),
+        "verification.requires_review": ("waiting_for_review", "mission", "warning"),
         "memory.saved": ("memory_active", "mission", "info"),
         "memory.recalled": ("memory_active", "mission", "info"),
+        "memory.indexed": ("complete", "mission", "info"),
+        "memory.index.failed": ("degraded", "mission", "warning"),
         "memory.recall_failed": ("degraded", "mission", "warning"),
         "mission.completed": ("complete", "mission", "info"),
         "mission.failed": ("failed", "mission", "error"),
         "response.ready": ("responding", "mission", "info"),
+        "response.requires_review": ("waiting_for_review", "mission", "warning"),
     }
     VOICE_STATE_MAP = {
         "idle": ("voice_idle", "info"),
@@ -154,6 +169,16 @@ class PresenceEngine:
     def ingest_mission_event(self, event: dict[str, Any], *, mission_id: str | None = None) -> PresenceEvent:
         stage = str(event.get("stage") or event.get("event_type") or "mission.event")
         state, source, severity = self.MISSION_STAGE_MAP.get(stage, ("mission_active", "mission", "info"))
+        if stage == "mission.state.changed" and event.get("to_state"):
+            lifecycle_state = str(event.get("to_state")).casefold()
+            if lifecycle_state == "completed":
+                state, severity = "complete", "info"
+            elif lifecycle_state in {"failed", "cancelled"}:
+                state, severity = lifecycle_state, "error" if lifecycle_state == "failed" else "warning"
+            elif lifecycle_state in {"waiting_for_approval", "paused", "recovering"}:
+                state, severity = lifecycle_state, "warning"
+            else:
+                state = lifecycle_state
         return self.transition(
             event_type=stage,
             source=source,
@@ -164,7 +189,7 @@ class PresenceEngine:
             step_id=str(event.get("step_id")) if event.get("step_id") else None,
             runtime=str(event.get("runtime")) if event.get("runtime") else None,
             metadata={key: value for key, value in event.items() if key not in {"stage", "message", "mission_id", "step_id", "runtime"}},
-            timestamp=str(event.get("timestamp")) if event.get("timestamp") else None,
+            timestamp=str(event.get("at") or event.get("timestamp")) if event.get("at") or event.get("timestamp") else None,
         )
 
     def ingest_mission(self, mission: dict[str, Any]) -> list[PresenceEvent]:
