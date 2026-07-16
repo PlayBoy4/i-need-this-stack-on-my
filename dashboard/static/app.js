@@ -1,16 +1,10 @@
-const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
 const state = {
-  history: [],
-  voiceReplies: false,
-  listening: false,
-  recognition: null,
-  sessionId: null,
-  streaming: false,
   currentMission: null,
   currentExecutiveCommand: null,
   executiveView: null,
   executiveEventSource: null,
   activeIncident: null,
+  lastAnnouncementKey: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -21,6 +15,16 @@ function toast(message) {
   el.classList.add("show");
   clearTimeout(window.toastTimer);
   window.toastTimer = setTimeout(() => el.classList.remove("show"), 3600);
+}
+
+function announceExecutive(message, { urgent = false, key = message } = {}) {
+  if (!message || state.lastAnnouncementKey === key) return false;
+  state.lastAnnouncementKey = key;
+  const target = urgent ? $("urgentAnnouncement") : $("missionAnnouncement");
+  const other = urgent ? $("missionAnnouncement") : $("urgentAnnouncement");
+  if (other) other.textContent = "";
+  if (target) target.textContent = message;
+  return true;
 }
 
 async function api(path, options = {}) {
@@ -34,94 +38,9 @@ async function api(path, options = {}) {
   return data;
 }
 
-async function streamFusionDeskChat(prompt, history, onEvent) {
-  const res = await fetch("/api/chat/stream", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ prompt, history, session_id: state.sessionId }),
-  });
-  const contentType = res.headers.get("content-type") || "";
-  if (!contentType.includes("application/x-ndjson")) {
-    return res.json();
-  }
-
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-  let message = "";
-  let ok = false;
-  let finalEvent = null;
-
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    const lines = buffer.split("\n");
-    buffer = lines.pop() || "";
-    for (const line of lines) {
-      if (!line.trim()) continue;
-      const event = JSON.parse(line);
-      onEvent(event);
-      if (event.type === "token") message += event.text || "";
-      if (event.type === "done") {
-        ok = true;
-        finalEvent = event;
-        message = event.message || message;
-      }
-      if (event.type === "error") {
-        ok = false;
-        finalEvent = event;
-        message = event.message || "FusionDesk execution failed.";
-      }
-    }
-  }
-
-  return {
-    ok,
-    message,
-    route: "fusiondesk",
-    router_status: "FusionDesk",
-    seat_engine_status: ok ? "Executed" : "Execution Error",
-    local_model_status: "Bypassed",
-    execution: finalEvent?.execution || {},
-  };
-}
-
-function getSessionId() {
-  const key = "fusiondesk.sessionId";
-  let sessionId = localStorage.getItem(key);
-  if (!sessionId) {
-    sessionId = crypto.randomUUID ? crypto.randomUUID() : `browser-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-    localStorage.setItem(key, sessionId);
-  }
-  state.sessionId = sessionId;
-  return sessionId;
-}
-
 function setDot(el, online) {
   el.classList.toggle("online", online);
   el.classList.toggle("offline", !online);
-}
-
-function setRouteStatus({ router, seatEngine, localModel }) {
-  if (router) $("routerStatus").textContent = router;
-  if (seatEngine) $("seatEngineStatus").textContent = seatEngine;
-  if (localModel) $("localModelStatus").textContent = localModel;
-}
-
-function isFusionDeskCommand(prompt) {
-  const normalized = prompt.trim().toLowerCase();
-  return [
-    "use fusiondesk",
-    "assign seats",
-    "trademaster",
-    "marketing campaign",
-    "fusiondesk",
-  ].some((phrase) => normalized.includes(phrase));
-}
-
-function fusionDeskTask(prompt) {
-  return prompt.replace(/^use fusiondesk\s*[:-]?\s*/i, "").trim() || prompt.trim();
 }
 
 async function refresh() {
@@ -132,18 +51,8 @@ async function refresh() {
   $("serverLabel").textContent = online ? "Online" : "Offline";
   $("serverSub").textContent = data.serverModel || data.model;
   $("stackStatus").textContent = online ? "Online" : "Offline";
-  $("modelName").textContent = data.model;
-  $("claudeVersion").textContent = data.claude;
-  $("lanUrl").textContent = data.lanUrl || "-";
   $("phoneTarget").textContent = data.phoneTarget;
   $("phoneUrl").textContent = data.lanUrl || "http://your-mac-ip:4899";
-  $("routerStatus").textContent = `FusionDesk: ${data.fusiondeskStatus || "Ready"}`;
-  $("localModelStatus").textContent = `Local Qwen: ${data.localQwenStatus || (online ? "Online but slow" : "Error")}`;
-  if ($("telegramStatus")) {
-    const telegram = data.telegram || {};
-    $("telegramStatus").textContent = telegram.running ? "Running" : telegram.configured ? "Configured" : "Not configured";
-    $("sessionStatus").textContent = data.sessionStoreReady ? "Persistent" : "Unavailable";
-  }
   $("logBox").textContent = data.log || "No MLX log yet.";
   $("cacheCheck").className = data.modelCached ? "" : "no";
   $("launcherCheck").className = data.desktopLauncher ? "" : "no";
@@ -154,39 +63,6 @@ async function refresh() {
     $("flintInstall").textContent = data.flint.installCommand;
   }
   await Promise.allSettled([loadExecutiveDashboard(), loadTradeMaster(), loadCapabilities(), loadMissions(), loadSystemHealth(), loadBugReadyAlert(), loadPresence()]);
-}
-
-function introMessage() {
-  return {
-    role: "assistant",
-    content: "FusionDesk Console\nFusionDesk commands use OpenRouter execution. Claude Code/Codex CLI routes are disabled unless explicitly enabled. Refresh-safe sessions are stored by the backend.",
-  };
-}
-
-function renderMessages(messages) {
-  const box = $("messages");
-  box.innerHTML = "";
-  const clean = (messages || []).filter((message) => message.role && message.content);
-  const displayMessages = clean.length ? clean : [introMessage()];
-  state.history = [];
-  displayMessages.forEach((message) => addMessage(message.role, message.content));
-  state.history = clean.map((message) => ({ role: message.role, content: message.content }));
-}
-
-async function loadSession() {
-  if (state.streaming) return;
-  try {
-    const sessionId = getSessionId();
-    const data = await api(`/api/session?session_id=${encodeURIComponent(sessionId)}`);
-    if (data.ok) {
-      renderMessages(data.messages || []);
-      if ($("memoryRecap")) $("memoryRecap").textContent = data.memory_recap || "No prior session memory available.";
-      if ($("sessionStatus")) $("sessionStatus").textContent = "Persistent";
-    }
-  } catch (error) {
-    console.warn("[FusionDeskTrace] session reconnect failed", error);
-    if ($("sessionStatus")) $("sessionStatus").textContent = "Reconnecting";
-  }
 }
 
 async function loadTradeMaster() {
@@ -425,11 +301,42 @@ function renderExecutiveView(executive) {
       : "Not used"
     : model.status === "NOT_RECORDED" ? `Unknown · ${model.fallback_reason}` : "Not applicable";
   $("executiveHeaderVerification").textContent = executive.verification_state || "Unknown";
+  announceExecutiveViewState(executive);
   renderMissionTimeline(executive.timeline || []);
   renderResearchOffice(executive.research_office || {});
   renderCapabilityOffice(executive.capability_office || {});
   renderRecommendationPanel(executive.recommendations || []);
   renderEngineeringOffice(executive.engineering_office || {});
+}
+
+function announceExecutiveViewState(executive) {
+  const mission = executive.current_mission || {};
+  const missionState = String(executive.mission_state || "idle").toUpperCase();
+  const verificationState = String(executive.verification_state || "unknown").toUpperCase();
+  const missionId = mission.id || executive.mission_id || "no-mission";
+  const key = `${missionId}:${missionState}:${verificationState}`;
+  if (missionState.includes("APPROVAL") || missionState.includes("WAITING")) {
+    announceExecutive(
+      `Approval required. ${mission.user_goal || "The current mission is waiting for a human decision."}`,
+      { urgent: true, key },
+    );
+    return;
+  }
+  if (missionState.includes("FAIL") || verificationState === "FAILED") {
+    announceExecutive(
+      `Mission failed. ${mission.user_goal || "Failure evidence is available in the current mission result."}`,
+      { urgent: true, key },
+    );
+    return;
+  }
+  if (missionState.includes("COMPLETE") && verificationState === "VERIFIED") {
+    announceExecutive("Mission completed and verification passed.", { key });
+    return;
+  }
+  const announcedStates = new Set(["CREATED", "PLANNING", "RESOLVING_CAPABILITIES", "EXECUTING", "VERIFYING"]);
+  if (announcedStates.has(missionState)) {
+    announceExecutive(`Mission status: ${missionState.toLowerCase().replace(/_/g, " ")}.`, { key });
+  }
 }
 
 function renderMissionTimeline(events) {
@@ -779,66 +686,6 @@ async function copyText(text, label = "Copied.") {
   }
 }
 
-function speak(text) {
-  if (!("speechSynthesis" in window)) {
-    toast("Voice playback is not supported in this browser.");
-    return;
-  }
-  window.speechSynthesis.cancel();
-  const utterance = new SpeechSynthesisUtterance(text);
-  utterance.rate = 1;
-  utterance.pitch = 1;
-  utterance.onstart = () => $("voiceStatus").textContent = "Speaking response.";
-  utterance.onend = () => $("voiceStatus").textContent = "Voice idle.";
-  utterance.onerror = () => $("voiceStatus").textContent = "Voice playback stopped.";
-  window.speechSynthesis.speak(utterance);
-}
-
-function addMessage(role, content) {
-  state.history.push({ role, content });
-  const row = document.createElement("div");
-  row.className = `message ${role}`;
-  row.dataset.content = content;
-  const avatar = document.createElement("div");
-  avatar.className = "avatar";
-  avatar.textContent = role === "user" ? "You" : "CL";
-  const body = document.createElement("div");
-  body.className = "message-body";
-  const bubble = document.createElement("div");
-  bubble.className = "bubble";
-  bubble.innerHTML = escapeHtml(content).replace(/\n/g, "<br>");
-  const tools = document.createElement("div");
-  tools.className = "message-tools";
-  const copy = document.createElement("button");
-  copy.type = "button";
-  copy.textContent = "Copy";
-  copy.title = "Copy message";
-  copy.addEventListener("click", () => copyText(row.dataset.content || "", "Message copied."));
-  tools.appendChild(copy);
-  if (role === "assistant") {
-    const read = document.createElement("button");
-    read.type = "button";
-    read.textContent = "Read";
-    read.title = "Read response aloud";
-    read.addEventListener("click", () => speak(row.dataset.content || ""));
-    tools.appendChild(read);
-  }
-  body.appendChild(bubble);
-  body.appendChild(tools);
-  row.appendChild(avatar);
-  row.appendChild(body);
-  $("messages").appendChild(row);
-  $("messages").scrollTop = $("messages").scrollHeight;
-  return row;
-}
-
-function updateMessage(row, content) {
-  row.dataset.content = content;
-  const bubble = row.querySelector(".bubble");
-  if (bubble) bubble.innerHTML = escapeHtml(content).replace(/\n/g, "<br>");
-  $("messages").scrollTop = $("messages").scrollHeight;
-}
-
 function renderSeatAssignment(data) {
   const seats = (data.seat_assignments || []).map((item) => `
     <div class="seat-card">
@@ -873,61 +720,6 @@ function fusionDeskMessage(data) {
   }, null, 2);
 }
 
-function copyFullChat() {
-  const transcript = state.history
-    .map((item) => `${item.role === "user" ? "You" : "FusionDesk"}: ${item.content}`)
-    .join("\n\n");
-  copyText(transcript || "No chat yet.", "Chat copied.");
-}
-
-function setupVoiceRecognition() {
-  if (!SpeechRecognition) {
-    $("micBtn").disabled = true;
-    $("voiceStatus").textContent = "Voice input is not supported in this browser.";
-    return;
-  }
-  const recognition = new SpeechRecognition();
-  recognition.lang = "en-US";
-  recognition.interimResults = true;
-  recognition.continuous = false;
-  state.recognition = recognition;
-
-  recognition.onstart = () => {
-    state.listening = true;
-    $("micBtn").classList.add("listening");
-    $("micBtn").textContent = "Stop";
-    $("voiceStatus").textContent = "Listening...";
-  };
-  recognition.onresult = (event) => {
-    let transcript = "";
-    for (let i = event.resultIndex; i < event.results.length; i += 1) {
-      transcript += event.results[i][0].transcript;
-    }
-    $("prompt").value = transcript.trim();
-    $("prompt").style.height = "auto";
-    $("prompt").style.height = `${Math.min($("prompt").scrollHeight, 160)}px`;
-    const last = event.results[event.results.length - 1];
-    if (last && last.isFinal) {
-      $("voiceStatus").textContent = "Command captured.";
-      $("chatForm").requestSubmit();
-    }
-  };
-  recognition.onerror = (event) => {
-    state.listening = false;
-    $("micBtn").classList.remove("listening");
-    $("micBtn").textContent = "Mic";
-    $("voiceStatus").textContent = `Voice input unavailable: ${event.error || "browser blocked it"}.`;
-  };
-  recognition.onend = () => {
-    state.listening = false;
-    $("micBtn").classList.remove("listening");
-    $("micBtn").textContent = "Mic";
-    if ($("voiceStatus").textContent === "Listening...") {
-      $("voiceStatus").textContent = "Voice idle.";
-    }
-  };
-}
-
 document.querySelectorAll(".nav").forEach((button) => {
   button.addEventListener("click", () => {
     showView(button.dataset.view);
@@ -946,37 +738,9 @@ $("refreshBtn").addEventListener("click", refresh);
 $("startBtn").addEventListener("click", () => action("/api/model/start", "Model started."));
 $("startModelBtn").addEventListener("click", () => action("/api/model/start", "Model started."));
 $("stopModelBtn").addEventListener("click", () => action("/api/model/stop", "Model stopped."));
-$("openClaudeBtn").addEventListener("click", () => action("/api/claude/open", "Opening Claude."));
 $("phoneTestBtn").addEventListener("click", () => action("/api/phone/test", "Message sent."));
 $("flintGithubBtn").addEventListener("click", () => action("/api/flint/github", "Opening Flint."));
 if ($("diagnosticsScanBtn")) $("diagnosticsScanBtn").addEventListener("click", runDiagnosticScan);
-$("copyChatBtn").addEventListener("click", copyFullChat);
-$("voiceReplyBtn").addEventListener("click", () => {
-  state.voiceReplies = !state.voiceReplies;
-  $("voiceReplyBtn").textContent = state.voiceReplies ? "Voice Replies On" : "Voice Replies Off";
-  $("voiceReplyBtn").setAttribute("aria-pressed", String(state.voiceReplies));
-  toast(state.voiceReplies ? "Voice replies on." : "Voice replies off.");
-});
-$("stopVoiceBtn").addEventListener("click", () => {
-  if ("speechSynthesis" in window) window.speechSynthesis.cancel();
-  $("voiceStatus").textContent = "Voice idle.";
-});
-$("micBtn").addEventListener("click", () => {
-  if (!state.recognition) {
-    toast("Voice input is not supported in this browser.");
-    return;
-  }
-  if (state.listening) {
-    state.recognition.stop();
-    return;
-  }
-  try {
-    state.recognition.start();
-  } catch {
-    toast("Voice input is already starting.");
-  }
-});
-
 $("seatForm").addEventListener("submit", async (event) => {
   event.preventDefault();
   const task = $("seatTask").value.trim();
@@ -1020,29 +784,6 @@ $("tradeReviewForm").addEventListener("submit", async (event) => {
   if (data.ok) await loadTradeMaster();
 });
 
-if ($("missionForm")) $("missionForm").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const userGoal = $("missionGoal").value.trim();
-  if (!userGoal) {
-    toast("Add a mission goal first.");
-    return;
-  }
-  $("missionCurrent").innerHTML = `<p class="muted">Creating mission...</p>`;
-  $("missionTasks").innerHTML = `<p class="muted">Routing mission tasks...</p>`;
-  const data = await api("/api/missions", {
-    method: "POST",
-    body: JSON.stringify({ user_goal: userGoal }),
-  });
-  if (!data.ok) {
-    $("missionCurrent").innerHTML = `<p class="muted">Error: ${escapeHtml(data.message || "Mission failed.")}</p>`;
-    $("missionTasks").innerHTML = `<p class="muted">No mission tasks saved.</p>`;
-    return;
-  }
-  renderMission(data.mission);
-  $("missionGoal").value = "";
-  await loadMissions();
-});
-
 $("executiveForm").addEventListener("submit", async (event) => {
   event.preventDefault();
   const userGoal = $("executiveGoal").value.trim();
@@ -1051,12 +792,17 @@ $("executiveForm").addEventListener("submit", async (event) => {
     return;
   }
   $("executiveCurrent").innerHTML = `<p class="muted">Executive Command Center is running the CEO loop...</p>`;
+  announceExecutive("Executive command received. Mission planning has started.", { key: `submitted:${userGoal}` });
   const data = await api("/api/executive/commands", {
     method: "POST",
     body: JSON.stringify({ user_goal: userGoal }),
   });
   if (!data.ok) {
     $("executiveCurrent").innerHTML = `<p class="muted">Error: ${escapeHtml(data.message || "Executive command failed.")}</p>`;
+    announceExecutive(`Executive command failed. ${data.message || "Failure evidence was not returned."}`, {
+      urgent: true,
+      key: `submit-failed:${userGoal}:${data.message || ""}`,
+    });
     return;
   }
   renderExecutiveCommand(data.command);
@@ -1064,83 +810,4 @@ $("executiveForm").addEventListener("submit", async (event) => {
   $("executiveGoal").value = "";
   await Promise.allSettled([loadExecutiveDashboard(), loadMissions(), loadPresence()]);
 });
-
-$("prompt").addEventListener("input", (event) => {
-  event.target.style.height = "auto";
-  event.target.style.height = `${Math.min(event.target.scrollHeight, 160)}px`;
-});
-
-$("chatForm").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  const input = $("prompt");
-  const prompt = input.value.trim();
-  if (!prompt) return;
-  input.value = "";
-  input.style.height = "auto";
-  addMessage("user", prompt);
-  const pending = "Thinking...";
-  const pendingRow = addMessage("assistant", pending);
-  let data;
-  state.streaming = true;
-  try {
-    if (isFusionDeskCommand(prompt)) {
-      setRouteStatus({ router: "FusionDesk", seatEngine: "Executing", localModel: "Bypassed" });
-      let streamed = "";
-      data = await streamFusionDeskChat(prompt, state.history.slice(0, -1), (event) => {
-        if (event.type === "plan") {
-          setRouteStatus({ router: "FusionDesk", seatEngine: "Executing", localModel: "Bypassed" });
-          if (event.memory_recap) {
-            updateMessage(pendingRow, `Context recap:\n${event.memory_recap}\n\nChecking tool state before execution...`);
-          }
-        }
-        if (event.type === "start") {
-          setRouteStatus({ router: "FusionDesk", seatEngine: `Executing ${event.model}`, localModel: "Bypassed" });
-        }
-        if (event.type === "token") {
-          streamed += event.text || "";
-          updateMessage(pendingRow, streamed || "Thinking...");
-        }
-        if (event.type === "fallback") {
-          setRouteStatus({ router: "FusionDesk", seatEngine: "Fallback", localModel: "Bypassed" });
-        }
-        if (event.type === "error") {
-          updateMessage(pendingRow, `Error: ${event.message || "Execution failed."}`);
-        }
-      });
-    } else {
-      setRouteStatus({ router: "Local Model", seatEngine: "Bypassed", localModel: "Running" });
-      data = await api("/api/chat", {
-        method: "POST",
-        body: JSON.stringify({ prompt, history: state.history.slice(0, -1), session_id: state.sessionId }),
-      });
-    }
-  } catch (error) {
-    console.warn("[FusionDeskTrace] chat connection lost", error);
-    data = {
-      ok: false,
-      message: "Connection lost while FusionDesk was answering. Refresh the page to reconnect to the backend session.",
-      router_status: "Reconnecting",
-      seat_engine_status: "Unknown",
-      local_model_status: "Unknown",
-    };
-  } finally {
-    state.streaming = false;
-  }
-  state.history.pop();
-  const response = data.ok ? data.message : `Error: ${data.message}`;
-  updateMessage(pendingRow, response);
-  state.history.push({ role: "assistant", content: response });
-  const finalRouteStatus = {
-    router: data.router_status || (isFusionDeskCommand(prompt) ? "FusionDesk" : "Local Model"),
-    seatEngine: data.seat_engine_status || (isFusionDeskCommand(prompt) ? "Returned" : "Bypassed"),
-    localModel: data.local_model_status || (isFusionDeskCommand(prompt) ? "Bypassed" : (data.ok ? "Online" : "Unavailable")),
-  };
-  if (state.voiceReplies && data.ok) speak(response);
-  await refresh();
-  setRouteStatus(finalRouteStatus);
-});
-
-setupVoiceRecognition();
-getSessionId();
-loadSession();
 refresh();

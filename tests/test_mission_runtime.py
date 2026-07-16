@@ -167,6 +167,9 @@ def test_trademaster_review_payload_executes_through_runtime_dispatcher(tmp_path
     review_path = Path(proof["output_file_path"])
 
     assert mission["status"] == "complete"
+    assert mission["verification"]["state"] == "VERIFIED"
+    assert mission["verified_response"]
+    assert mission["requirements_validation"]["state"] == "VERIFIED"
     assert mission["mission_type"] == "trading"
     assert proof["runtime_dispatcher_used"] == "RuntimeDispatcher"
     assert proof["read_back_verified"] is True
@@ -325,7 +328,7 @@ def test_mission_engine_marks_execution_failure_needs_review(tmp_path):
 
 def test_mission_api_response_shape(tmp_path):
     result = mission_response(
-        {"user_goal": "Use FusionDesk to research competitors and create a plan"},
+        {"user_goal": "Analyze the local implementation summary"},
         runtime=runtime(tmp_path),
     )
 
@@ -334,6 +337,9 @@ def test_mission_api_response_shape(tmp_path):
     mission = result["mission"]
     assert mission["id"]
     assert mission["status"] == "complete"
+    assert mission["verification"]["state"] == "VERIFIED"
+    assert mission["verified_response"]
+    assert mission["requirements_validation"]["state"] == "VERIFIED"
     assert mission["memory_path"]
     assert isinstance(mission["tasks"], list)
     assert isinstance(mission["assigned_seats"], dict)

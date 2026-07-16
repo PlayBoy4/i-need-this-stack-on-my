@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>FusionDesk Design Baseline Fixture</title>
+    <link rel="stylesheet" href="/design-tokens.css" />
+    <link rel="stylesheet" href="/styles.css" />
+    <style>
+      body { min-height: 100vh; }
+      .fixture-shell { max-width: 1180px; margin: 0 auto; padding: var(--fusion-layout-main-padding); }
+      .fixture-note { margin: 0 0 var(--fusion-spacing-lg); color: var(--muted); }
+      .fixture-grid { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: var(--fusion-layout-panel-gap); }
+      .fixture-stack { display: grid; gap: var(--fusion-layout-panel-gap); }
+      .fixture-state { min-height: 160px; }
+      .fixture-diagnostics { display: none; }
+      body[data-state="diagnostics"] .fixture-diagnostics { display: block; }
+      body[data-state="blocker"] [data-component="blocker-message"] { display: block; }
+      body:not([data-state="blocker"]) [data-component="blocker-message"] { display: none; }
+      @media (max-width: 699px) {
+        .fixture-shell { padding: var(--fusion-spacing-lg); }
+        .fixture-grid { grid-template-columns: 1fr; }
+      }
+    </style>
+  </head>
+  <body data-state="idle">
+    <main class="fixture-shell">
+      <p class="fixture-note">Deterministic QA fixture. This page does not report live mission state.</p>
+      <header class="executive-status-header" aria-label="Fixture mission state">
+        <div class="executive-identity">
+          <p class="eyebrow">Design baseline fixture</p>
+          <h1>FusionDesk Command Center</h1>
+          <p id="fixtureMission" class="muted">No active mission.</p>
+        </div>
+        <div class="executive-status-strip">
+          <div data-component="status-indicator" role="status"><span>Mission</span><strong id="fixtureState">Idle</strong></div>
+          <div><span>Verification</span><strong id="fixtureVerification">Not started</strong></div>
+        </div>
+      </header>
+      <div class="fixture-grid">
+        <div class="fixture-stack">
+          <article class="panel command-panel">
+            <h2>Command FusionDesk</h2>
+            <form id="executiveForm">
+              <label for="fixtureCommand">Natural-language command</label>
+              <textarea id="fixtureCommand" rows="3">Inspect the current interface baseline.</textarea>
+              <button class="primary" type="button">Run Through Executive Kernel</button>
+            </form>
+          </article>
+          <article class="panel fixture-state" aria-live="polite">
+            <h2>Mission Result</h2>
+            <div data-component="blocker-message" role="alert">
+              <strong>Execution blocked</strong>
+              <p>Required capability is unavailable. No substitute was used.</p>
+            </div>
+            <div id="fixtureResult" data-component="evidence-reference" role="note">
+              <p class="muted">No verified result recorded.</p>
+            </div>
+          </article>
+          <article class="panel" id="missionStream" role="feed">
+            <h2>Mission Timeline</h2>
+            <div class="stream-row"><span>Executive</span><strong>mission.created</strong><small>Persisted fixture event</small></div>
+          </article>
+          <article class="panel fixture-diagnostics">
+            <h2>Diagnostics</h2>
+            <div class="capability-card" data-component="status-indicator" role="status">
+              <strong>browser_automation:browser.navigate</strong>
+              <small>LIVE_AND_REACHABLE · verified local runtime</small>
+            </div>
+          </article>
+        </div>
+        <aside class="fixture-stack">
+          <article class="panel presence-panel" aria-label="Fusion Presence">
+            <p class="eyebrow">Fusion Presence</p>
+            <h2 id="fixturePresence">Idle</h2>
+            <div class="presence-core idle" aria-hidden="true"></div>
+            <p class="muted">Fixture state is explicitly labeled and not a runtime claim.</p>
+          </article>
+          <article class="panel executive-office">
+            <h2>Executive Recommendation</h2>
+            <div id="recommendationPanel"><p class="muted">No verified recommendation recorded.</p></div>
+          </article>
+        </aside>
+      </div>
+    </main>
+    <script>
+      const state = new URLSearchParams(location.search).get("state") || "idle";
+      document.body.dataset.state = state;
+      const content = {
+        idle: ["Idle", "No active mission.", "Not started", "Idle", "No verified result recorded."],
+        active: ["Executing", "Inspect the current interface baseline.", "Pending", "Executing", "Runtime step is active; completion is not claimed."],
+        blocker: ["Blocked", "Approval or capability required.", "FAILED", "Failure", "Required capability is unavailable."],
+        completed: ["Completed", "Baseline mission completed.", "VERIFIED", "Responding", "Verified result persisted with evidence."],
+        failed: ["Failed", "Baseline mission failed.", "FAILED", "Failure", "Failure evidence persisted; no completion claimed."],
+        diagnostics: ["Diagnostics", "Capability evidence view.", "RECORDED", "Idle", "Diagnostics are visible by explicit fixture state."]
+      }[state] || null;
+      if (content) {
+        fixtureState.textContent = content[0];
+        fixtureMission.textContent = content[1];
+        fixtureVerification.textContent = content[2];
+        fixturePresence.textContent = content[3];
+        fixtureResult.innerHTML = `<p>${content[4]}</p><small>Evidence: deterministic fixture contract</small>`;
+      }
+    </script>
+  </body>
+</html>

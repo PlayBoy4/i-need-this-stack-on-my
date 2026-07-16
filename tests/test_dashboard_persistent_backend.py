@@ -174,12 +174,14 @@ def test_trademaster_review_delegates_to_executive_center():
     assert calls and calls[0].startswith("TradeMaster review payload:")
 
 
-def test_frontend_uses_backend_session_endpoint():
+def test_frontend_has_no_legacy_session_chat_bootstrap():
     source = Path("dashboard/static/app.js").read_text()
 
-    assert "/api/session?session_id=" in source
-    assert "localStorage.getItem(key)" in source
-    assert "Connection lost while FusionDesk was answering" in source
+    assert "/api/session?session_id=" not in source
+    assert "localStorage.getItem(key)" not in source
+    assert "Connection lost while FusionDesk was answering" not in source
+    assert "chatForm" not in source
+    assert source.count('api("/api/executive/commands"') == 1
 
 
 def test_extracts_name_and_birthday_from_session_memory():
@@ -219,7 +221,8 @@ def test_frontend_surfaces_context_recap_and_trademaster_tab():
     app = Path("dashboard/static/app.js").read_text()
     html = Path("dashboard/static/index.html").read_text()
 
-    assert "Context recap:" in app
+    assert "Flint Memories" in app
+    assert "Executive Recommendation" in html
     assert "/api/trademaster/status" in app
     assert "/api/capabilities" in app
     assert 'data-view="trademaster"' in html

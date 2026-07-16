@@ -186,8 +186,8 @@ def test_unavailable_external_research_returns_setup_truth_instead_of_fake_succe
     assert step["step_type"] == "capability_unavailable"
     assert step["status"] == "failed"
     assert research_contract["connector_id"] == "openrouter_web_search"
-    assert research_contract["registry_state"] == "WIRED_BUT_MISSING_CREDENTIAL"
-    assert research_contract["status"] == "MISSING_CREDENTIAL"
+    assert research_contract["registry_state"] == "MISSING_CONFIGURATION"
+    assert research_contract["status"] == "MISSING_CONFIGURATION"
     assert research_contract["missing_credentials"] == ["OPENROUTER_API_KEY"]
     assert engine.calls == []
 

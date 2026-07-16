@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from .executive_command import ExecutiveCommand, ExecutiveResponse
+from .executive_planner import ExecutivePlanner, PlannerFailure
 from .executive_router import ExecutiveRouteDecision, ExecutiveRouter
 from .mission_runtime import MissionRuntime, mission_timestamp
 from .reality_context import RealityContextCollector, is_reality_context_command
@@ -39,12 +40,21 @@ class ExecutiveCommandCenter:
         seats_path: Path | str = DEFAULT_SEATS_PATH,
         reality_context_collector: RealityContextCollector | None = None,
         executive_router: ExecutiveRouter | None = None,
+        executive_planner: ExecutivePlanner | None = None,
     ):
         self.mission_runtime = mission_runtime or MissionRuntime.load()
         self.memory_dir = Path(memory_dir)
         self.seats_path = Path(seats_path)
         self.reality_context_collector = reality_context_collector or RealityContextCollector(root=ROOT)
         self.executive_router = executive_router or ExecutiveRouter()
+        self.executive_planner = executive_planner or ExecutivePlanner(
+            root=ROOT,
+            memory_dir=self.memory_dir.parent / "executive_plans",
+            capability_resolver=getattr(self.mission_runtime, "capability_resolver", None),
+            reality_context_collector=self.reality_context_collector,
+            flint_retrieval=getattr(self.mission_runtime, "flint_retrieval", None),
+            executive_router=self.executive_router,
+        )
 
     @classmethod
     def load(cls) -> "ExecutiveCommandCenter":
@@ -64,6 +74,15 @@ class ExecutiveCommandCenter:
         )
         command = self.create_command(user_goal, contract=contract, route_decision=route_decision)
         try:
+            planning_context = self._planning_reality_context(command)
+            command["planning_reality_context"] = planning_context
+            planning = self.executive_planner.create_plan(
+                contract,
+                route_decision=route_decision,
+                reality_context=planning_context,
+            )
+            command["executive_plan"] = planning
+            command["progress_events"].extend(planning.get("events") or [])
             observed = self.observe(command)
             decision = self.decide(command, observed)
             delegated = self.delegate(command, decision)
@@ -85,6 +104,8 @@ class ExecutiveCommandCenter:
         except Exception as exc:
             command["status"] = "failed"
             command["error"] = str(exc)
+            if isinstance(exc, PlannerFailure):
+                command["progress_events"].extend(exc.events)
             command["progress_events"].append(
                 self._command_event(command, "command.failed", f"Executive command failed: {exc}")
             )
@@ -129,6 +150,8 @@ class ExecutiveCommandCenter:
             "approvals_required": False,
             "memory_path": None,
             "report": "",
+            "executive_plan": None,
+            "planning_reality_context": None,
         }
 
     def observe(self, command: dict[str, Any]) -> dict[str, Any]:
@@ -196,22 +219,7 @@ class ExecutiveCommandCenter:
 
     def delegate(self, command: dict[str, Any], decision: dict[str, Any]) -> dict[str, Any]:
         is_audit = is_reality_context_command(command["user_goal"])
-        if is_audit:
-            reality_context = self.reality_context_collector.collect(
-                mission_runtime=self.mission_runtime,
-                command_center=self,
-            )
-        else:
-            reality_context = {
-                "context_collected_at": utc_now(),
-                "collector": "RealityContextCollector.capability_access",
-                "read_only": True,
-                "capability_access": self.reality_context_collector.collect_capability_access(
-                    mission_runtime=self.mission_runtime,
-                    command_center=self,
-                ),
-                "collector_failures": [],
-            }
+        reality_context = command.get("planning_reality_context") or self._planning_reality_context(command)
         command["loop"].append(
             {
                 "stage": "reality_context",
@@ -226,11 +234,13 @@ class ExecutiveCommandCenter:
         mission = self.mission_runtime.run_mission_from_executive_command_center(
             command["user_goal"],
             reality_context=reality_context,
-            required_capabilities=(command.get("command_contract") or {}).get("intent", {}).get("required_capabilities"),
+            required_capabilities=(command.get("command_contract") or {}).get("mission_requirements", {}).get("required_capabilities"),
             executive_context={
                 "command_id": command.get("id"),
                 "intent": (command.get("command_contract") or {}).get("intent"),
                 "route_decision": command.get("route_decision"),
+                "executive_plan": command.get("executive_plan"),
+                "mission_requirements": (command.get("command_contract") or {}).get("mission_requirements"),
                 "events": command.get("progress_events") or [],
             },
         )
@@ -247,6 +257,23 @@ class ExecutiveCommandCenter:
         command["loop"].append(delegated)
         command["status"] = "delegated"
         return delegated
+
+    def _planning_reality_context(self, command: dict[str, Any]) -> dict[str, Any]:
+        if is_reality_context_command(command["user_goal"]):
+            return self.reality_context_collector.collect(
+                mission_runtime=self.mission_runtime,
+                command_center=self,
+            )
+        return {
+            "context_collected_at": utc_now(),
+            "collector": "RealityContextCollector.capability_access",
+            "read_only": True,
+            "capability_access": self.reality_context_collector.collect_capability_access(
+                mission_runtime=self.mission_runtime,
+                command_center=self,
+            ),
+            "collector_failures": [],
+        }
 
     def execute(self, command: dict[str, Any], delegated: dict[str, Any]) -> dict[str, Any]:
         mission = command.get("mission") or {}

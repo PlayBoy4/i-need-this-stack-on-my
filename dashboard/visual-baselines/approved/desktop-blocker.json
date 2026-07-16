@@ -1,0 +1,49 @@
+{
+  "approval_status": "UNCHANGED",
+  "baseline_reference": "/Users/landlord/Documents/Codex/2026-06-24/i-need-this-stack-on-my/dashboard/visual-baselines/approved/desktop-blocker.png",
+  "captured_at": "2026-07-16T20:25:06Z",
+  "changed_region_summary": {
+    "bounding_box": null,
+    "changed_pixels": 0,
+    "changed_ratio": 0.0
+  },
+  "current_reference": "/Users/landlord/Documents/Codex/2026-06-24/i-need-this-stack-on-my/dashboard/visual-baselines/current/desktop-blocker.png",
+  "deterministic_region_masks": [],
+  "diff_result": {
+    "baseline_dimensions": {
+      "height": 1000,
+      "width": 1440
+    },
+    "baseline_hash": "e8945d6beec75ee95744a8b83d7ba5a2dbd2641cf798f30de8ff489aedecfb6a",
+    "changed_bounding_box": null,
+    "changed_pixels": 0,
+    "changed_ratio": 0.0,
+    "compared_pixels": 1440000,
+    "comparison_method": "exact_rgba_pixel_diff",
+    "current_dimensions": {
+      "height": 1000,
+      "width": 1440
+    },
+    "current_hash": "e8945d6beec75ee95744a8b83d7ba5a2dbd2641cf798f30de8ff489aedecfb6a",
+    "dimensions_match": true,
+    "previous_baseline_hash": "e8945d6beec75ee95744a8b83d7ba5a2dbd2641cf798f30de8ff489aedecfb6a",
+    "state": "MATCH"
+  },
+  "layout_issues": [],
+  "name": "desktop-blocker",
+  "page_state": "blocker",
+  "pixel_dimensions": {
+    "height": 1000,
+    "width": 1440
+  },
+  "qa_mode": {
+    "reduced_motion": false,
+    "zoom": 1.0
+  },
+  "screenshot_hash": "e8945d6beec75ee95744a8b83d7ba5a2dbd2641cf798f30de8ff489aedecfb6a",
+  "screenshot_path": "/Users/landlord/Documents/Codex/2026-06-24/i-need-this-stack-on-my/dashboard/visual-baselines/current/desktop-blocker.png",
+  "viewport": {
+    "height": 1000,
+    "width": 1440
+  }
+}

@@ -155,3 +155,25 @@ def test_failed_mission_event_sets_error_severity():
     assert event.severity == "error"
     assert engine.state.state == "failed"
     assert engine.state.mission_state == "failed"
+
+
+def test_design_events_are_real_presence_inputs():
+    engine = PresenceEngine()
+
+    started = engine.ingest_mission_event(
+        {"stage": "design.baseline.capture.started", "message": "Capture started."},
+        mission_id="design-baseline",
+    )
+    failed = engine.ingest_mission_event(
+        {
+            "stage": "design.review.failed",
+            "message": "Deterministic accessibility failure.",
+            "failed_gates": ["accessibility"],
+        },
+        mission_id="design-baseline",
+    )
+
+    assert started.state == "executing"
+    assert failed.state == "failed"
+    assert failed.severity == "error"
+    assert failed.metadata["failed_gates"] == ["accessibility"]

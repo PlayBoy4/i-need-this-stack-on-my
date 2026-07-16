@@ -77,6 +77,9 @@ class ExecutiveState:
     model_truth: Mapping[str, Any] = field(default_factory=dict)
     system_health: Mapping[str, Any] = field(default_factory=dict)
     command_id: str | None = None
+    executive_plan: Mapping[str, Any] = field(default_factory=dict)
+    planner_offices: Mapping[str, Any] = field(default_factory=dict)
+    planner_recommendation: Mapping[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -91,10 +94,12 @@ class ExecutiveView:
         command: Mapping[str, Any] | None = None,
         mission: Mapping[str, Any] | None = None,
         system_health: Mapping[str, Any] | None = None,
+        plan: Mapping[str, Any] | None = None,
     ) -> ExecutiveState:
         command_data = dict(command or {})
         mission_data = dict(mission or command_data.get("mission") or {})
         health_data = dict(system_health or {})
+        planning_data = dict(plan or command_data.get("executive_plan") or {})
         research = self._research_office(mission_data)
         capability = self._capability_office(mission_data)
         engineering = self._engineering_office(mission_data)
@@ -120,6 +125,9 @@ class ExecutiveView:
             model_truth=self._model_truth(mission_data),
             system_health=self._health_summary(health_data),
             command_id=str(command_data.get("id")) if command_data.get("id") else None,
+            executive_plan=dict(planning_data.get("plan") or planning_data),
+            planner_offices=dict(planning_data.get("offices") or {}),
+            planner_recommendation=dict(planning_data.get("recommendation") or {}),
         )
 
     def _timeline(self, mission: Mapping[str, Any]) -> list[dict[str, Any]]:
@@ -276,7 +284,9 @@ class ExecutiveView:
                 "requirement_id": path.get("requirement_id"),
                 "requested_capability": path.get("requested_capability"),
                 "selected_capability": path.get("selected_capability"),
+                "capability_key": contract.get("capability_key"),
                 "status": contract.get("status") or "UNKNOWN",
+                "public_state": contract.get("public_state") or contract.get("registry_state") or "UNKNOWN",
                 "adapter": contract.get("adapter"),
                 "runtime": contract.get("runtime"),
                 "connector": contract.get("connector_id"),
@@ -290,7 +300,9 @@ class ExecutiveView:
             availability.append(
                 {
                     "capability_id": path.get("selected_capability"),
+                    "capability_key": contract.get("capability_key"),
                     "status": contract.get("status") or "UNKNOWN",
+                    "public_state": contract.get("public_state") or contract.get("registry_state") or "UNKNOWN",
                     "reachable": bool(contract.get("reachable")),
                     "configured": bool(contract.get("configured")),
                     "failure_reason": contract.get("failure_reason"),
@@ -560,6 +572,8 @@ class ExecutiveView:
 
     @staticmethod
     def _phase_for_event(stage: str, event: Mapping[str, Any]) -> str:
+        if stage.startswith("planner."):
+            return "Executive Planning"
         if stage in {"command.received", "mission.created"}:
             return "Mission received"
         if stage.startswith("research."):
@@ -589,6 +603,8 @@ class ExecutiveView:
             return str(explicit)
         if any(marker in stage for marker in ("failed", "rejected", "error")):
             return "FAILED"
+        if stage == "planner.recommendation_created":
+            return "COMPLETED"
         if any(marker in stage for marker in ("requires_review", "requires_approval", "waiting")):
             return "REQUIRES_REVIEW"
         if any(marker in stage for marker in ("completed", "passed", "ready", "saved", "recalled", "indexed", "selected", "found")):

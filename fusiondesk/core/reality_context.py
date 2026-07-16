@@ -15,6 +15,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
+from .capability_proofs import CapabilityProofProjection, capability_key
 from .validation_state import read_validation_state
 
 
@@ -138,6 +139,8 @@ def capability_access_report(
     coding_runtime = getattr(runtime_dispatcher, "coding_runtime", None)
     coding_status = coding_runtime.status() if coding_runtime else {"state": "MISSING_RUNTIME", "verified_operations": []}
     model_runtime = _model_runtime_evidence()
+    proof_projection = CapabilityProofProjection(root=root_path).load()
+    durable_proofs = proof_projection.get("proofs") or {}
     now = utc_now()
     rows: list[dict[str, Any]] = []
     for connector in registry.get("connectors", []):
@@ -147,6 +150,7 @@ def capability_access_report(
         configured = not missing
         for capability_id in connector.get("capabilities") or []:
             capability_id = str(capability_id)
+            provider_state: str | None = None
             runtime = wiring.get(capability_id)
             wired = bool(runtime)
             if capability_id == "research.search":
@@ -159,9 +163,11 @@ def capability_access_report(
                 )
                 provider_state = str(internet_status.get("search_state") or "MISSING_CONFIGURATION")
                 if missing:
-                    state = "WIRED_BUT_MISSING_CREDENTIAL"
+                    state = "MISSING_CONFIGURATION"
                 elif provider_state == "LIVE":
                     state = "LIVE_AND_REACHABLE"
+                elif provider_state in {"MISSING_CREDENTIAL", "MISSING_CONFIGURATION"} and not (internet_status.get("providers") or []):
+                    state = "MISSING_CONFIGURATION"
                 elif provider_state in {
                     "RATE_LIMITED",
                     "AUTH_FAILED",
@@ -169,9 +175,9 @@ def capability_access_report(
                     "EGRESS_BLOCKED",
                     "DISABLED",
                 }:
-                    state = provider_state
+                    state = "DEGRADED"
                 else:
-                    state = "UNKNOWN"
+                    state = "IMPLEMENTED_AWAITING_PROOF"
             else:
                 reachable, verified_at, failure = _capability_reachability(
                     connector_id=connector_id,
@@ -191,6 +197,17 @@ def capability_access_report(
                     reachable=reachable,
                     failure=failure,
                 )
+            key = capability_key(connector_id, capability_id)
+            durable_proof = durable_proofs.get(key)
+            state, reachable, verified_at, failure = _apply_durable_proof(
+                state=state,
+                reachable=reachable,
+                verified_at=verified_at,
+                failure=failure,
+                durable_proof=durable_proof,
+                runtime_present=bool(runtime),
+                local_runtime_healthy=_local_runtime_healthy(connector_id, browser_status, coding_status),
+            )
             next_action = _capability_next_action(
                 connector_id=connector_id,
                 capability_id=capability_id,
@@ -201,6 +218,7 @@ def capability_access_report(
             rows.append(
                 {
                     "capability_id": capability_id,
+                    "capability_key": key,
                     "connector_id": connector_id,
                     "registered": True,
                     "wired": wired,
@@ -211,6 +229,8 @@ def capability_access_report(
                     "state": state,
                     "last_verified_at": verified_at,
                     "failure_reason": failure,
+                    "provider_state": provider_state,
+                    "durable_proof": durable_proof,
                     "missing_environment_variables": missing,
                     "setup_location": str(root_path / ".env") if required else None,
                     "next_setup_action": next_action,
@@ -251,7 +271,7 @@ def capability_access_report(
             capability_id == "research.search" and provider_state == "DISABLED"
         )
         if missing:
-            state = "WIRED_BUT_MISSING_CREDENTIAL"
+            state = "MISSING_CONFIGURATION"
         elif capability_id == "research.search" and provider_state in {
             "RATE_LIMITED",
             "AUTH_FAILED",
@@ -259,14 +279,26 @@ def capability_access_report(
             "EGRESS_BLOCKED",
             "DISABLED",
         }:
-            state = provider_state
+            state = "DEGRADED"
         elif capability_id == "local_api.get" and not reachable:
-            state = "WIRED_BUT_MISSING_CONFIGURATION"
+            state = "IMPLEMENTED_AWAITING_PROOF"
         else:
-            state = "LIVE_AND_REACHABLE" if runtime and reachable else "UNKNOWN" if runtime else "REGISTERED_BUT_NOT_WIRED"
+            state = "LIVE_AND_REACHABLE" if runtime and reachable else "IMPLEMENTED_AWAITING_PROOF" if runtime else "REGISTERED_BUT_NOT_WIRED"
+        key = capability_key("fusiondesk_runtime", capability_id)
+        durable_proof = durable_proofs.get(key)
+        state, reachable, verified_at, failure = _apply_durable_proof(
+            state=state,
+            reachable=reachable,
+            verified_at=verified_at,
+            failure=failure,
+            durable_proof=durable_proof,
+            runtime_present=bool(runtime),
+            local_runtime_healthy=True,
+        )
         rows.append(
             {
                 "capability_id": capability_id,
+                "capability_key": key,
                 "connector_id": "fusiondesk_runtime",
                 "registered": True,
                 "wired": bool(runtime),
@@ -277,6 +309,8 @@ def capability_access_report(
                 "state": state,
                 "last_verified_at": verified_at,
                 "failure_reason": failure,
+                "provider_state": provider_state if capability_id == "research.search" else None,
+                "durable_proof": durable_proof,
                 "missing_environment_variables": missing,
                 "setup_location": str(root_path / ".env") if missing else None,
                 "next_setup_action": (
@@ -300,7 +334,43 @@ def capability_access_report(
         "registry_path": str(root_path / "fusiondesk" / "connectors" / "registry.json"),
         "capabilities": rows,
         "summary": summary,
+        "proof_events": proof_projection.get("events") or [],
+        "durable_proof_count": len(durable_proofs),
     }
+
+
+def _local_runtime_healthy(connector_id: str, browser_status: dict[str, Any], coding_status: dict[str, Any]) -> bool:
+    if connector_id == "browser_automation":
+        return browser_status.get("state") == "LIVE"
+    if connector_id == "coding_runtime":
+        return coding_status.get("state") != "MISSING_RUNTIME"
+    return True
+
+
+def _apply_durable_proof(
+    *,
+    state: str,
+    reachable: bool,
+    verified_at: str | None,
+    failure: str | None,
+    durable_proof: dict[str, Any] | None,
+    runtime_present: bool,
+    local_runtime_healthy: bool,
+) -> tuple[str, bool, str | None, str | None]:
+    terminal = {"LIVE_AND_REACHABLE", "PLACEHOLDER", "REGISTERED_BUT_NOT_WIRED", "MISSING_CONFIGURATION", "DEGRADED"}
+    if reachable or state in terminal:
+        return state, reachable, verified_at, failure
+    if durable_proof:
+        if durable_proof.get("provider_process_dependency"):
+            return "STALE_PROOF", False, durable_proof.get("verified_at"), "Durable provider proof requires current-process health."
+        if runtime_present and local_runtime_healthy and durable_proof.get("current_reachability_classification") == "LIVE_AND_REACHABLE":
+            return "LIVE_AND_REACHABLE", True, durable_proof.get("verified_at"), None
+        return "STALE_PROOF", False, durable_proof.get("verified_at"), "Durable proof is stale or the local runtime health check failed."
+    if state in {"RATE_LIMITED", "AUTH_FAILED", "PROVIDER_ERROR", "EGRESS_BLOCKED", "DISABLED", "DEGRADED"}:
+        return "DEGRADED", False, verified_at, failure
+    if runtime_present:
+        return "IMPLEMENTED_AWAITING_PROOF", False, verified_at, failure
+    return state, reachable, verified_at, failure
 
 
 def _model_runtime_evidence() -> dict[str, Any]:
@@ -420,12 +490,12 @@ def _capability_state(*, connector_id: str, wired: bool, configured: bool, reach
     if not wired:
         return "REGISTERED_BUT_NOT_WIRED"
     if not configured:
-        return "WIRED_BUT_MISSING_CREDENTIAL"
+        return "MISSING_CONFIGURATION"
     if reachable:
         return "LIVE_AND_REACHABLE"
     if failure and "configuration" in failure.casefold():
-        return "WIRED_BUT_MISSING_CONFIGURATION"
-    return "UNKNOWN"
+        return "MISSING_CONFIGURATION"
+    return "IMPLEMENTED_AWAITING_PROOF"
 
 
 def _capability_next_action(
@@ -441,11 +511,11 @@ def _capability_next_action(
         return "Implement and verify a platform API adapter before enabling this capability."
     if not runtime:
         return f"Implement a connector adapter for {connector_id}:{capability_id}; credentials alone will not enable it."
-    if state == "UNKNOWN" and connector_id == "openrouter":
+    if state in {"IMPLEMENTED_AWAITING_PROOF", "STALE_PROOF"} and connector_id == "openrouter":
         return "Run a live model mission to verify OpenRouter reachability."
-    if state == "UNKNOWN" and connector_id == "openrouter_web_search":
+    if state in {"IMPLEMENTED_AWAITING_PROOF", "STALE_PROOF"} and connector_id == "openrouter_web_search":
         return "Run a live research.search mission to verify provider citations and safe source retrieval."
-    if state == "UNKNOWN" and connector_id == "coding_runtime":
+    if state in {"IMPLEMENTED_AWAITING_PROOF", "STALE_PROOF"} and connector_id == "coding_runtime":
         return "Run the isolated local coding proof through Command Center before marking this operation live."
     return None
 

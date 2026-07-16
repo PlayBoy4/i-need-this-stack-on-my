@@ -331,10 +331,12 @@ def test_api_response_and_snapshot_use_same_executive_projection():
 def test_dashboard_uses_truthful_executive_api_and_sse_without_timer_polling():
     server = Path("dashboard/server.py").read_text()
     app = Path("dashboard/static/app.js").read_text()
+    event_stream = Path("fusiondesk/core/executive_event_stream.py").read_text()
 
     assert 'path == "/api/executive/view"' in server
     assert 'path == "/api/executive/events"' in server
-    assert "event: executive.event" in server
+    assert "ExecutiveEventStream" in server
+    assert 'SSEFrame("executive.event"' in event_stream
     assert "new EventSource" in app
     assert "renderMissionStream" not in app
     assert "setInterval(refresh" not in app

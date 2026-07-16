@@ -63,6 +63,7 @@ class ExecutiveCommand:
     approval_required: bool
     risk_level: RiskLevel
     expected_response_type: ResponseStyle
+    mission_requirements: Mapping[str, Any] = field(default_factory=dict)
     events: Sequence[Mapping[str, Any]] = field(default_factory=tuple)
 
     def to_dict(self) -> dict[str, Any]:
@@ -77,6 +78,7 @@ class ExecutiveCommand:
             "approval_required": self.approval_required,
             "risk_level": self.risk_level.value,
             "expected_response_type": self.expected_response_type.value,
+            "mission_requirements": dict(self.mission_requirements),
             "events": [dict(event) for event in self.events],
         }
 

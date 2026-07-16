@@ -254,6 +254,8 @@ class VerificationContract:
             return self._verify_test(evidence)
         if capability == "local_api.get":
             return self._verify_local_api(evidence)
+        if capability.startswith("design."):
+            return self._verify_design(evidence)
         return (
             VerificationState.UNVERIFIABLE,
             [
@@ -567,7 +569,15 @@ class VerificationContract:
         if proof.get("fact_findings_supported") is not True:
             failures.append(FailureReason("unsupported_fact", "At least one FACT lacks retrieved source evidence.", "proof.fact_findings_supported"))
         source_ids = {str(source.get("source_id")) for source in sources if isinstance(source, Mapping)}
-        for index, finding in enumerate(output.get("findings") or []):
+        findings = output.get("findings") or []
+        if not findings:
+            failures.append(FailureReason("research_findings_missing", "No evidence-backed research finding was produced.", "output.findings"))
+        source_content = {
+            str(source.get("source_id")): str(source.get("content_excerpt") or "")
+            for source in sources
+            if isinstance(source, Mapping)
+        }
+        for index, finding in enumerate(findings):
             if not isinstance(finding, Mapping):
                 failures.append(FailureReason("finding_malformed", "Research finding is malformed.", f"output.findings.{index}"))
                 continue
@@ -577,6 +587,10 @@ class VerificationContract:
             supporting = set(finding.get("supporting_source_ids") or [])
             if classification == "FACT" and (not supporting or not supporting.issubset(source_ids)):
                 failures.append(FailureReason("unsupported_fact", "FACT finding lacks valid supporting source IDs.", f"output.findings.{index}"))
+            if classification == "FACT" and any(not source_content.get(str(source_id)) for source_id in supporting):
+                failures.append(FailureReason("supporting_content_missing", "FACT points to a source without retrieved supporting content.", f"output.findings.{index}"))
+        if not any(isinstance(item, Mapping) and item.get("classification") == "FACT" for item in findings):
+            failures.append(FailureReason("research_fact_missing", "Sourced research requires at least one verified FACT.", "output.findings"))
         return self._strict_result(failures)
 
     def _verify_local_api(
@@ -590,6 +604,22 @@ class VerificationContract:
             failures.append(FailureReason("api_url_missing", "API request URL was not recorded.", "proof.url"))
         if not isinstance(status, int) or not 200 <= status < 300:
             failures.append(FailureReason("api_status_failed", "API response status was not successful.", "proof.status"))
+        return self._strict_result(failures)
+
+    def _verify_design(
+        self,
+        evidence: Mapping[str, Any],
+    ) -> tuple[VerificationState, list[FailureReason], float]:
+        proof = evidence["proof"]
+        output = evidence.get("output", {})
+        failures: list[FailureReason] = []
+        state = str(output.get("state") or proof.get("state") or "")
+        if state != "PASSED":
+            failures.append(FailureReason("design_check_failed", f"Design evidence state is {state or 'missing'}.", "output.state"))
+        if not proof.get("evidence_references"):
+            failures.append(FailureReason("design_evidence_missing", "Design verification requires durable evidence references.", "proof.evidence_references"))
+        if proof.get("deterministic_failures"):
+            failures.append(FailureReason("deterministic_design_failure", "Deterministic design failures cannot be overridden.", "proof.deterministic_failures"))
         return self._strict_result(failures)
 
     @staticmethod
@@ -772,6 +802,15 @@ class VerificationContract:
             "research.extract": "normalized source content, metadata, and content hash",
             "research.synthesize": "FACT source references, inference downgrades, unknowns, and contradictions",
             "local_api.get": "request URL and successful HTTP status proof",
+            "design.tokens.validate": "token schema, CSS reference, raw-value, semantic-state, and contrast proof",
+            "design.components.validate": "required component, role, state, keyboard, responsive, and evidence contract proof",
+            "design.sse.concurrent": "concurrent persisted-event delivery, disconnect isolation, resume, and duplicate proof",
+            "design.accessibility.audit": "landmark, label, focus, hierarchy, status, touch, overflow, motion, zoom, and contrast proof",
+            "design.baseline.capture": "named viewport screenshot, hash, dimensions, state, and explicit approval proof",
+            "design.visual.diff": "exact pixel dimensions, masks, changed pixels, and changed-region proof",
+            "design.review": "DESIGN.md rubric and deterministic gate proof",
+            "design.reduced_motion": "rendered reduced-motion and token proof",
+            "design.responsive_viewport": "viewport dimensions, overflow, clipping, and overlap proof",
         }
         return methods.get(capability, "registered verification method required")
 

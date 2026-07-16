@@ -1,8 +1,8 @@
 # FusionDesk Executive Capability Matrix
 
-Audit date: 2026-07-15
+Audit date: 2026-07-16
 Workspace: `/Users/landlord/Documents/Codex/2026-06-24/i-need-this-stack-on-my`
-Scope: capability audit updated after the bounded coding and test runtime implementation and Command Center proof attempts.
+Scope: authoritative post-restart reverification of the implemented Executive capability groups.
 
 ## Audit Standard
 
@@ -12,30 +12,28 @@ FusionDesk is evaluated against the canonical execution path:
 
 A registry entry is not an executable capability. A capability is **LIVE** only when the current code has a reachable adapter, bounded failure handling, proof output, and test or live-runtime evidence.
 
-### State Definitions
+### Public Runtime State Definitions
 
 | State | Meaning |
 | --- | --- |
-| LIVE | A real, reachable runtime path exists and current evidence verifies it. |
-| PARTIAL | Some useful execution exists, but the capability is incomplete or not reachable through the full canonical path. |
-| REGISTERED ONLY | A registry/profile/skill definition exists without current execution proof. |
-| MISSING ADAPTER | The capability is named but no RuntimeDispatcher or connector implementation invokes it. |
-| MISSING CONFIGURATION | Code exists, but required non-secret configuration or a runtime target is absent. |
-| MISSING CREDENTIAL | Code or registry requires a credential that is not configured. This does not imply an adapter exists. |
-| BLOCKED BY APPROVAL | Fusion correctly stops a sensitive action, but the action cannot proceed until a human approves it. |
-| UNKNOWN | Current evidence cannot prove availability or failure. |
+| LIVE_AND_REACHABLE | A real reachable runtime exists and current or qualifying durable local evidence verifies it. |
+| IMPLEMENTED_AWAITING_PROOF | An adapter exists but has no qualifying execution proof. |
+| DEGRADED | A provider/runtime is implemented but a current health attempt failed. |
+| STALE_PROOF | Durable proof exists but current provider/process health is required. |
+| MISSING_CONFIGURATION | Code exists, but required configuration or credential is absent. |
+| REGISTERED_BUT_NOT_WIRED | A registry declaration has no RuntimeDispatcher adapter. |
+| PLACEHOLDER | A declaration is intentionally non-executable. |
 
 ## Evidence Snapshot
 
 - `GET /api/system/health` returned `ok: true` from the persistent dashboard process on port 4899 after restart.
-- The current capability report contains 80 low-level capabilities: 18 live/reachable, 1 wired but missing configuration, 37 registered but not wired, and 24 social placeholders.
-- Live mission `research-the-design-md-capability-co-4fa37c90` used `openai/gpt-4o-mini` for search discovery, `anthropic/claude-sonnet-5` for synthesis, and `anthropic/claude-fable-5` for Judge arbitration; none used fallback.
-- OpenRouter web search returned five citations. All five URLs were safely retrieved and hashed; no source was rejected in the final-code proof.
+- After the final restart, the capability report contains 92 connector-qualified rows: 30 live/reachable, 4 implemented awaiting proof, 3 stale provider proofs, 31 registered but not wired, and 24 placeholders. It contains no generic `UNKNOWN` state.
+- Live mission `research-python-pathlib-using-curren-cb43316e` executed `research.search`, model synthesis, Judge verification, and trusted Flint ingestion with no fallback.
+- OpenRouter web search returned five sources with provenance; the research step, synthesis, Judge, and final mission all verified.
 - Internet Intelligence adapter tests passed with `26 passed` during its delivery.
-- Registry validation passed: 68 skills, 14 connectors, 11 model profiles.
-- Bounded Coding Runtime tests pass with `24 passed`; the current full suite passes with `256 passed`.
+- Bounded Coding Runtime and focused Executive capability tests pass; the current full suite passes with `310 passed`.
 - Registry validation now passes with 68 skills, 15 connectors, and 11 model profiles.
-- Command Center mission `create-an-isolated-coding-proof-work-4cc49b99` proved a real failing test, deterministic patch, passing test, bounded Fable Judge call, Flint evidence save, and byte-for-byte rollback. Its rollback verifier rejected an unrelated untracked evidence directory; that directory is now ignored, but a final post-fix mission could not complete because later Judge calls returned HTTP 402 and the final retry was denied by the safety reviewer.
+- Command Center mission `create-an-isolated-coding-proof-work-6befc16a` completed the full isolated coding proof: expected failing test, deterministic patch proposal/application, passing test, diff verification, Fable Judge, Flint save, rollback, restored-file inspection, workspace close, and final `VERIFIED` completion.
 - Current worktree contains uncommitted Command Center, Presence, Runtime Dispatcher, UI, and test changes. Audit conclusions describe the current worktree, not only `HEAD`.
 
 ## Capability Resolver Status
@@ -47,6 +45,10 @@ A registry entry is not an executable capability. A capability is **LIVE** only 
 | Resolver-to-seat routing | LIVE | Capability Resolution runs before Seat Assignment and passes required connector IDs into the existing `SeatAssignmentEngine`. | Seats remain routing metadata rather than durable workers. | HIGH |
 | Resolver-to-runtime enforcement | LIVE | Compiled runtime steps carry `capability_id` and `capability_contract`; RuntimeDispatcher rejects non-executable or adapter-mismatched contracts and returns contract proof. | The workflow compiler still uses `_build_runtime_steps()` for step construction. | CRITICAL |
 | Resolver evidence continuity | LIVE | The same resolution enters Judge context, mission proof, and persisted Flint mission memory. | Judge verification is still model-based rather than an independent contract validator. | CRITICAL |
+| Mission requirements contract | LIVE | `mission_requirements.py` persists requested outcome, mandatory capabilities/evidence, freshness, provenance, verification rules, prohibited substitutions, and success criteria in commands, plans, and missions. | Broader outcome vocabulary still needs domain-specific requirement profiles. | CRITICAL |
+| Plan-to-runtime enforcement | LIVE | Compilation fails before model execution with `REQUIRED_CAPABILITY_NOT_COMPILED`; completion separately checks executed capabilities and mandatory evidence. | Dependency ordering remains deterministic rather than a generic graph compiler. | CRITICAL |
+| Durable capability proofs | LIVE | Verified mission steps reconstruct connector-qualified proof records; local browser/coding proofs rehydrate after restart while model/search/Judge proofs become `STALE_PROOF` pending current health. | Cross-process provider health leases and budget policy. | HIGH |
+| Connector-qualified capability keys | LIVE | Public rows and proof records use `connector_id:capability_id`, preserving duplicate internal IDs such as `test.run`. | Internal dispatcher IDs remain intentionally backward compatible. | HIGH |
 
 ### Newly Reachable Through The Canonical Path
 
@@ -73,25 +75,24 @@ The verification layer does not make a missing adapter reachable. It changes the
 | Capability | State | Evidence | Missing Piece | Priority |
 | --- | --- | --- | --- | --- |
 | Provider-neutral research contract | LIVE | `fusiondesk/core/internet_intelligence.py` defines typed query, source, finding, result, provider-state, and provider-injection contracts. | Additional providers may implement the same contract later; none are required for the current path. | MEDIUM |
-| OpenRouter public search discovery | LIVE | `OpenRouterWebSearchProvider` uses the current `openrouter:web_search` server tool with Exa, bounded result/tool-call count, domain filters, timeout, response limit, normalized citations, and explicit provider failures. Mission `research-the-design-md-capability-co-4fa37c90` supplied the successful external proof at `2026-07-15T17:54:39Z`. | Persist provider health across dashboard restarts; until the next live proof, a restarted process truthfully begins configured-but-unverified. | HIGH |
+| OpenRouter public search discovery | LIVE | `OpenRouterWebSearchProvider` uses the current `openrouter:web_search` server tool with Exa, bounded result/tool-call count, domain filters, timeout, response limit, normalized citations, and explicit provider failures. Mission `research-python-pathlib-using-curren-cb43316e` supplied the successful post-restart proof at `2026-07-16T04:23:51Z`. | Persist provider health across dashboard restarts; until the next live proof, a restarted process truthfully begins configured-but-unverified. | HIGH |
 | Explicit public HTTPS retrieval | LIVE | `research.fetch_url` performs read-only GET with HTTPS enforcement, DNS/private-address rejection, redirect revalidation, timeout, response-size limit, content-type allowlist, extraction, hashing, and provenance. The final live mission retrieved five public sources. | DNS rebinding protection is validation-per-hop rather than IP pinning. | HIGH |
 | Source extraction and normalization | LIVE | HTML, JSON, XML/text extraction records source ID, title, URL, domain, publication/retrieval time, source type, excerpt, SHA-256, freshness, trust tier, and retrieval method. | Broader document formats and richer author metadata. | MEDIUM |
 | Evidence-backed synthesis | LIVE | `research.synthesize` permits FACT only with valid source IDs, downgrades unsupported FACT claims, emits UNKNOWN, records contradictions, and preserves original source evidence. | Consequential claims still need richer multi-source semantic comparison. | HIGH |
 | Research verification | LIVE | Universal Verification requires read-only proof, exact query, nonempty provenance, source hashes, freshness, supported FACT references, and valid classifications. Failed or disconnected research cannot become verified completion. | None for current HTML/JSON/text/XML scope. | HIGH |
 | Research-to-Judge handoff | LIVE | The final live mission passed five retrieved sources into Sonnet synthesis and Fable Judge arbitration. Both steps completed with verified runtime proof and no fallback. | Judge remains model-based rather than a deterministic factuality oracle. | HIGH |
-| Verified research in Flint | LIVE | Verified record `research-research-the-design-md-capability-co-4fa37c90-step-01` was indexed as trusted and references the durable mission memory. Search snippets were retained only as discovery metadata. | Retention/privacy policy. | HIGH |
+| Verified research in Flint | LIVE | Mission `research-python-pathlib-using-curren-cb43316e` created one trusted research-memory record referencing the durable mission and its five-source evidence. | Retention/privacy policy. | HIGH |
 
 ### Live Command Center Proof
 
-Mission: `Research the DESIGN.md capability concept using current public information.`
+Mission: `Research Python pathlib using current public information and return one verified fact with source provenance.`
 
 - Command status: `complete`; mission state: `COMPLETED`.
-- Mission ID: `research-the-design-md-capability-co-4fa37c90`.
+- Mission ID: `research-python-pathlib-using-curren-cb43316e`.
 - Provider: `openrouter_web_search`; exact query preserved unchanged.
-- Discovery: five citations returned. Safe retrieval accepted the Google Labs DESIGN.md repository and README, Google Stitch, Atlassian, and getdesign.md; each records URL, domain, rank, retrieval timestamp, SHA-256, freshness, and source ID.
-- Rejections: none in the final-code run.
-- Verification: `research.search = VERIFIED`, confidence `1.0`; Judge = `VERIFIED`, confidence `1.0`; five evidence-backed FACT findings and no contradictions in the normalized research result. The Judge output separately labels FACT, INFERENCE, and UNKNOWN.
-- Flint: trusted record `research-research-the-design-md-capability-co-4fa37c90-step-01`; durable mission file `flint/memory/missions/research-the-design-md-capability-co-4fa37c90.json`.
+- Discovery: five public-source records returned with URL provenance and source evidence.
+- Verification: `research.search`, synthesis, Judge, and final mission status are `VERIFIED`, confidence `1.0`.
+- Flint: one trusted research-memory record was indexed; durable mission file `flint/memory/missions/research-python-pathlib-using-curren-cb43316e.json`.
 - Search model truth: requested `openai/gpt-4o-mini`, selected `openai/gpt-4o-mini`, actual `openai/gpt-4o-mini`, fallback `false`, reason empty.
 - Synthesis/Judge actual models: `anthropic/claude-sonnet-5` and `anthropic/claude-fable-5`; both completed with one successful attempt and no fallback.
 
@@ -100,13 +101,13 @@ Mission: `Research the DESIGN.md capability concept using current public informa
 | Capability | State | Evidence | Missing Piece | Priority |
 | --- | --- | --- | --- | --- |
 | Repository inspection | LIVE | Existing repository and filesystem inspection contracts are reused; CodingRuntime adds mission-scope enforcement, baseline hashes, pre-existing-dirty detection, and persisted inspection evidence. | Richer symbol/dependency intelligence remains a separate capability. | HIGH |
-| Repository-scoped coding workspace | PARTIAL_VERIFICATION_BLOCKED | `CodingRuntime` creates an allowlisted workspace, records baseline hashes and Git status, excludes `.env`, `.git`, secrets, and `phone/claude-screen-to-phone`, and persists evidence. Unit and integration coverage pass. | A final post-fix Command Center proof after provider budget is restored. | CRITICAL |
-| Patch proposal | PARTIAL_VERIFICATION_BLOCKED | The canonical dispatcher creates a typed proposal, unified diff, risk level, expected test effect, approval requirement, and explicit deterministic/no-model model truth. The live mission proposed patch `patch-ab628cee8f94`. | Optional model-backed proposal generation is not part of this bounded fixture proof. | HIGH |
-| Patch application | PARTIAL_VERIFICATION_BLOCKED | CodingRuntime enforces file/line/byte limits, validates scope, captures before/after hashes, rejects unexpected files, reads back changes, and persists proof. Mission `create-an-isolated-coding-proof-work-4cc49b99` applied the expected one-line fix. | Final post-fix Command Center completion after the latest rollback-cleanup hardening. | CRITICAL |
-| Diff verification | PARTIAL_VERIFICATION_BLOCKED | The live mission verified the actual diff against the declared one-file change and recorded no unexpected files. Verification Contract rejects missing hashes, missing diffs, or undeclared scope. | Repeat inside a fully completed post-fix mission. | HIGH |
-| Bounded targeted test execution | PARTIAL_VERIFICATION_BLOCKED | `test.run` allowlists focused pytest/unittest commands, disables bytecode writes, enforces timeout and output limits, and records command, exit code, stdout/stderr, duration, and evidence hash. The live mission captured expected exit codes 1 then 0. | Process-level CPU/memory/network isolation remains separate from command and workspace bounds. | HIGH |
-| Verified rollback | PARTIAL_VERIFICATION_BLOCKED | Rollback unit tests pass and the live mission restored both fixture files to their exact baseline SHA-256 values with no unresolved files. The mission-level verifier initially rejected the untracked evidence directory; `.gitignore` now excludes it. | Repeat the complete Command Center proof after provider/safety blockers clear. | CRITICAL |
-| Bounded Judge review | PARTIAL_VERIFICATION_BLOCKED | Judge input is deterministically compressed to a 20,000-byte budget, preserves failure evidence and artifact references, and caps output at 768 tokens. A live Fable call succeeded with no fallback before the output cap was reduced; later calls reached Fable but returned HTTP 402. | Provider credits plus a final proof using the current 768-token ceiling. | HIGH |
+| Repository-scoped coding workspace | LIVE | Mission `create-an-isolated-coding-proof-work-6befc16a` created and closed the allowlisted proof workspace while preserving `.env`, `.git`, secrets, and `phone/claude-screen-to-phone` exclusions. | Host-level process isolation remains separate from workspace confinement. | CRITICAL |
+| Patch proposal | LIVE | The verified mission created a bounded typed proposal and expected test effect through the canonical dispatcher. | Optional model-backed proposal generation is not part of this deterministic proof. | HIGH |
+| Patch application | LIVE | The verified mission applied the declared one-file patch with before/after evidence and no unexpected file scope. | Sensitive or pre-dirty targets remain approval-gated. | CRITICAL |
+| Diff verification | LIVE | The verified mission inspected and verified the actual diff against the declared change. | Richer semantic change-impact analysis. | HIGH |
+| Bounded targeted test execution | LIVE | The verified mission captured the expected failing test and subsequent passing test with command, exit-code, output, duration, and evidence proof. | Process-level CPU/memory/network isolation remains separate from command and workspace bounds. | HIGH |
+| Verified rollback | LIVE | The verified mission rolled the fixture back, inspected the restored file, and closed the workspace before completing. | Cross-process ownership and isolated execution. | CRITICAL |
+| Bounded Judge review | LIVE | The post-restart mission used `anthropic/claude-fable-5`, returned verified evidence, and used no fallback. | Provider budget remains an operational dependency; independent deterministic semantic review is still limited. | HIGH |
 | Commit and push | BLOCKED BY APPROVAL | CodingRuntime does not expose commit or push operations. The mission contract forbids both. | Explicit authenticated human approval and a separately bounded Git write contract if this capability is acquired later. | MEDIUM |
 
 ## Executive Pipeline Audit
@@ -114,7 +115,7 @@ Mission: `Research the DESIGN.md capability concept using current public informa
 | Stage | Implemented? | Tested? | Reachable? | Failure Handling | Missing Pieces | State |
 | --- | --- | --- | --- | --- | --- | --- |
 | Command Center UI | Yes. `dashboard/static/index.html` submits `executiveForm` to `/api/executive/commands`. | Yes: dashboard persistence, Executive, and execution-accessibility tests. | Yes through the running server. | Displays API errors; session state is persisted. | Legacy hidden chat and alternate command endpoints remain; mission progress is returned after synchronous execution rather than streamed as each runtime event occurs. Current redesign is uncommitted. | PARTIAL |
-| Executive Command Center | Yes. Observe, decide, delegate, execute, verify, learn, report, and command-memory methods exist. | Yes: `tests/test_executive_command_center.py`. | Yes through `/api/executive/commands`, `/api/chat`, `/api/command`, and remote routes. | Failed missions become `needs_review`. | No durable queue, cancellation, retry policy, or approval-resume lifecycle. A top-level unexpected exception is not converted into a persistent command incident by the Executive itself. | PARTIAL |
+| Executive Command Center | Yes. Observe, decide, delegate, execute, verify, learn, report, and command-memory methods exist. | Yes: `tests/test_executive_command_center.py`. | Yes through `/api/executive/commands`, `/api/chat`, `/api/command`, and remote routes. | Failed missions become `needs_review`; Mission Lifecycle provides durable cancellation and approval resume. | No durable worker queue or cross-process ownership lease. A top-level unexpected exception is not converted into a persistent command incident by the Executive itself. | PARTIAL |
 | Reality Context | Yes. Full self-audit and bounded capability-access collection exist with secret redaction. | Yes: Reality Context, exclusions, validation-state, and execution-accessibility tests. | Yes inside every Executive command; full evidence is collected for scoped self-audits. | Collector failures and timeouts are structured instead of fabricated. | Normal missions receive capability access rather than a full environment snapshot by design. Public-source truth depends on the configured Internet Intelligence provider and safe retrieval path. | LIVE |
 | Mission Runtime | Yes. Mission creation, classification, workflow generation, execution, Judge, proof, save, and recall exist. Direct bypass is blocked. | Yes: mission, lifecycle, and runtime-dispatcher tests. | Yes only through Executive Command Center. | Step failure stops the mission and records durable `FAILED` evidence; timeouts and approvals are structured. | Workflow generation remains phrase/rule based, and runtime execution is still synchronous within one worker. | PARTIAL |
 | Mission Lifecycle | Yes. Durable states, atomic persistence, checkpoints, resume, approval decisions, cancellation, dependencies, and restart recovery exist. | Yes: `tests/test_mission_lifecycle.py`. | Yes through Mission Runtime without a duplicate execution path. | Ambiguous interrupted side effects fail safely; verified completed steps are not rerun. | Cross-process ownership lease, external timeout scheduler, approval identity authentication, and multi-process restart soak testing. | PARTIAL |
@@ -150,7 +151,7 @@ Mission: `Research the DESIGN.md capability concept using current public informa
 | OpenRouter gateway | LIVE | `OpenRouterConnector` executes and streams active registry models; current process records successful calls. | Usage/cost accounting is only estimated or marked Not Connected. | HIGH |
 | Claude Sonnet via OpenRouter | LIVE | Latest mission used `anthropic/claude-sonnet-5` successfully as draft model. | Provider health should be periodically revalidated rather than inferred indefinitely from one process record. | MEDIUM |
 | Claude Fable 5 Judge | LIVE | Latest mission used `anthropic/claude-fable-5`; 4,096-token cap and fallback tests pass. | Independent evidence verification beyond model arbitration. | HIGH |
-| GPT-4o / GPT-4o Mini | REGISTERED ONLY | Both are active and executable in `models.json`; no successful current-process call is recorded. | Live health request and persisted provider-health evidence. | MEDIUM |
+| GPT-4o / GPT-4o Mini | PARTIAL | GPT-4o Mini completed the post-restart direct model proof; GPT-4o is active and executable but was not invoked in this audit. | Persist per-model provider-health evidence and separately prove GPT-4o when required. | MEDIUM |
 | Gemini 2.5 Flash | REGISTERED ONLY | Active executable model and fallback candidate; no successful current-process call is recorded. | Live health request and persisted provider-health evidence. | MEDIUM |
 | DeepSeek Chat | REGISTERED ONLY | Active executable profile and risk-checker preference; no successful current-process call is recorded. | Live health request and persisted provider-health evidence. | MEDIUM |
 | Local Qwen service | PARTIAL | `/health` reports local Qwen `ok`, but model registry marks `qwen-local` offline and canonical ordinary chat bypasses it. | A deliberate, bounded local-model adapter and health policy, or explicit removal from executable expectations. | LOW |
@@ -170,8 +171,8 @@ Mission: `Research the DESIGN.md capability concept using current public informa
 | Browser inspection/click/type/scroll/screenshot/verify | LIVE | Chrome CDP actions execute through RuntimeDispatcher and each requires action-specific Verification Contract evidence. | Cross-process leases and authenticated approval identity. | HIGH |
 | Public web search | LIVE | `OpenRouterWebSearchProvider` is registry-backed, credentialed through `OPENROUTER_API_KEY`, resolver-selected, dispatcher-executed, and externally verified with five citations in the live Command Center mission. | Provider health is process-local; a restart requires a new live proof before Reality Context reports LIVE. | HIGH |
 | Explicit public source reading | LIVE | Native read-only HTTPS retrieval, extraction, provenance, freshness, evidence verification, Judge context, and Flint indexing are implemented, tested, and proven against five public URLs. | Add stronger DNS pinning and richer document formats. | HIGH |
-| Coding implementation | PARTIAL_VERIFICATION_BLOCKED | `CodingRuntime` provides repository-scoped inspect, patch proposal/application, diff inspection, rollback, closure, evidence, and Verification Contract integration through the canonical RuntimeDispatcher path. | Final post-fix Command Center proof; isolated execution and optional coding-model generation remain separate capabilities. | CRITICAL |
-| Test execution | PARTIAL_VERIFICATION_BLOCKED | `test.run` is mapped through RuntimeDispatcher to a focused, allowlisted test adapter with timeout, output limits, exit-code proof, and Verification Contract enforcement. Live proof recorded an expected failure followed by a pass. | Final post-fix mission proof and host-level CPU/memory/network isolation. | CRITICAL |
+| Coding implementation | LIVE | `CodingRuntime` completed repository-scoped inspect, patch proposal/application, diff inspection, rollback, closure, evidence, and Verification Contract integration in mission `create-an-isolated-coding-proof-work-6befc16a`. | Isolated execution and optional coding-model generation remain separate capabilities. | CRITICAL |
+| Test execution | LIVE | `test.run` completed the expected fail-then-pass sequence through RuntimeDispatcher with timeout, output limits, exit-code proof, and Verification Contract enforcement. | Host-level CPU/memory/network isolation. | CRITICAL |
 | Document processing | MISSING ADAPTER | No PDF, DOCX, spreadsheet, OCR, or document-ingestion runtime exists in FusionDesk. | Typed document adapters and artifact-specific verification. | MEDIUM |
 | Data analysis | MISSING ADAPTER | No dataset loader, query, statistics, or chart runtime exists in the canonical path. | Typed tabular-data adapter, calculation proof, and output validation. | MEDIUM |
 | Local loopback API GET | PARTIAL | Adapter is restricted to localhost and has structured HTTP errors. | Mission-specific URL is required; no generic authenticated API action contract exists. | MEDIUM |
@@ -191,13 +192,13 @@ Mission: `Research the DESIGN.md capability concept using current public informa
 | Telegram | MISSING CONFIGURATION | Bot service and Executive routing exist; health reports token configured but no allowed chat ID, so service is correctly disabled. | Set and verify the owner's allowed chat ID, then test authorization and restart behavior. | MEDIUM |
 | Instagram/Facebook/LinkedIn/Threads/YouTube/TikTok | MISSING ADAPTER | 24 capabilities are explicitly reported as placeholders. | Platform adapters, credentials, account boundaries, idempotency, analytics schemas, and mandatory publish approval. | LOW |
 | Local filesystem connector | LIVE | Five registered capabilities are live; test execution is not wired. | Add bounded `test.run` and distinguish safe reads from approval-gated writes. | CRITICAL |
-| Browser session | LIVE | Command Center mission `open-the-approved-local-fusiondesk-b-7e223220` created and closed isolated Chrome CDP session `browser-bb1d3fb4c1c3`; both actions verified. | Cross-process ownership lease; sessions are restart-required after process loss. | HIGH |
+| Browser session | LIVE | Post-restart mission `open-the-approved-local-fusiondesk-b-9e3f08ea` created and closed an isolated Chrome CDP session; all browser actions and final Judge completed `VERIFIED`. | Cross-process ownership lease; sessions are restart-required after process loss. | HIGH |
 | Browser navigation | LIVE | Local fixture and public mission `run-a-public-browser-read-only-proof-93b7ff63` verified requested/final URLs, title, load, redirect policy, and timestamps. | Persist navigation telemetry across restarts. | MEDIUM |
 | Browser inspection and text extraction | LIVE | Local proof captured heading `FusionDesk Browser Control Proof`, initial status `Browser proof ready`, accessibility/DOM evidence, source URL, title, timestamp, and content hash. Public proof captured `Example Domain`. | Richer semantic region extraction for complex applications. | MEDIUM |
 | Browser click | LIVE | Local proof uniquely resolved `Run browser proof`, clicked it, and verified visible status changed to `Browser proof completed`; ambiguous and disabled targets fail in `tests/test_browser_runtime.py`. | Broader application-specific expected-state policies. | MEDIUM |
 | Browser type | LIVE | Local proof entered exactly `FusionDesk browser execution proof`, verified the field value, and proved no submission; external typing remains approval-gated and secret entry blocked. | Authenticated approval identity for approved external typing. | HIGH |
 | Browser scroll | LIVE | Local proof executed a controlled scroll and retained a post-action rendered observation; Verification Contract passed. | Element-scoped scrolling and expected-position policies. | LOW |
-| Browser screenshot | LIVE | Local proof recorded initial SHA-256 `882fb910da60018d52d7a46ec22c3c3f1ac4f623e3ce66109b29cb1f1299dbc7` and final SHA-256 `61588e52800937a3fcefbe439c6a6b4c005bbfd0d5e277231ee82dc38d83e6ab`; both PNG files are nonempty. | Retention and evidence quota policy. | MEDIUM |
+| Browser screenshot | LIVE | Post-restart mission `open-the-approved-local-fusiondesk-b-9e3f08ea` captured two verified screenshot evidence references. | Retention and evidence quota policy. | MEDIUM |
 | Browser approval-gated external actions | PARTIAL | Consequential clicks and external typing stop at a durable approval checkpoint. Upload, download, submission, login-secret entry, payment, publishing, and destructive actions are excluded. | Authenticated approval identity remains required. | CRITICAL |
 | Browser session recovery | PARTIAL | Lifecycle persists session/action/evidence metadata and classifies lost sessions as restart-required; interrupted clicks fail safely and are never replayed. | Reviewed new-session continuation from a restart-required checkpoint. | HIGH |
 
@@ -211,7 +212,7 @@ Mission: `Research the DESIGN.md capability concept using current public informa
 | Judge arbitration | LIVE | Dedicated Fable-first route returns the final answer and records actual model/fallback data. | Periodic live health and cost evidence. | HIGH |
 | Judge fallback handling | LIVE | Hard failure and soft-refusal fallback tests pass; verification records requested, selected, actual, fallback status, and derived failure reason. | Provider-native structured failure codes would improve fallback diagnostics. | HIGH |
 | Evidence checking | LIVE | Universal contracts compare completion claims to filesystem, shell, repository, model, Judge, and memory proof; non-empty output alone is unverified. | Add semantic and artifact-specific validators as document, data, coding, browser, and research adapters become live. | CRITICAL |
-| Human approval gate | PARTIAL | Sensitive steps become `waiting_for_approval` and do not execute. | Persisted approve/reject/resume API and idempotent continuation from the stopped step. | CRITICAL |
+| Human approval gate | PARTIAL | Sensitive steps become `waiting_for_approval`; persisted approve/reject/resume actions continue from the protected checkpoint without rerunning completed steps. | Authenticated approval identity and stronger authorization boundaries. | CRITICAL |
 
 ## Low-Level Runtime Count
 
@@ -219,12 +220,32 @@ The count below comes directly from the running `/api/capabilities/access` endpo
 
 | Runtime State | Count | Interpretation |
 | --- | ---: | --- |
-| LIVE_AND_REACHABLE | 26 | Current-process live model/local capabilities plus verified public search, browser control, URL retrieval, extraction, synthesis, Judge, and Flint retrieval as reported by Reality Context. |
-| WIRED_BUT_MISSING_CONFIGURATION | 1 | Loopback GET requires a mission-supplied endpoint. |
-| UNKNOWN | 1 | A wired capability has no successful current-process proof or dedicated reachability classification. |
-| REGISTERED_BUT_NOT_WIRED | 32 | Registry declarations with no RuntimeDispatcher adapter. |
+| LIVE_AND_REACHABLE | 30 | Deterministic local browser/coding proofs rehydrate; filesystem, shell, memory, and internal research operations pass current local health. |
+| IMPLEMENTED_AWAITING_PROOF | 4 | Implemented operations have no qualifying durable/current proof. |
+| STALE_PROOF | 3 | Model, search, and Judge have durable proof but require current-process provider health. |
+| REGISTERED_BUT_NOT_WIRED | 31 | Registry declarations with no RuntimeDispatcher adapter. |
 | PLACEHOLDER | 24 | Social capability declarations intentionally excluded from executable state. |
-| Total | 84 | All low-level capabilities reported by the current capability-access contract. |
+| Total | 92 | All low-level capability rows reported by the current capability-access contract. |
+
+## Design Baseline and Visual QA
+
+| Capability | State | Evidence | Missing Piece | Priority |
+| --- | --- | --- | --- | --- |
+| Machine-readable design tokens | LIVE | `dashboard/static/design-tokens.json` is the single value source; `scripts/generate_design_tokens.py` deterministically generates `design-tokens.css`. Validation passes with zero raw-value warnings, zero exemptions, six passing contrast pairs, and synchronized generated CSS. | Future design work must add tokens or documented approved exemptions rather than reintroducing raw required values. | HIGH |
+| Native component contracts | LIVE | `component_contracts.py` defines 13 vanilla component contracts and validates one canonical `executiveForm`, one `/api/executive/commands` binding, no hidden `chatForm`, no dead prompt listeners, and secondary diagnostics. | Keep component contracts synchronized during redesign. | CRITICAL |
+| Executive SSE concurrency | LIVE | `ExecutiveEventStream` projects only persisted Executive View timeline records. Six focused tests and the full suite prove two clients, disconnect isolation, stable IDs, `Last-Event-ID`, duplicate prevention, slow-client independence, and truthful heartbeats. | Cross-process load testing remains production hardening, not a redesign blocker. | HIGH |
+| Native accessibility automation | LIVE | Three real BrowserRuntime audits pass 14/14 checks each for desktop, mobile, and reduced-motion modes. Touch targets, DOM/AX evidence, overflow, 200% effective-viewport zoom, labels, live regions, alerts, focus, hierarchy, contrast, and motion all pass with zero `NOT_TESTED`. | Continue rerunning the same checks for every interface change. | CRITICAL |
+| Visual screenshot baselines | LIVE | Ten approved/current PNG baselines cover the eight required states plus 200% zoom and reduced-motion mode. Exact RGBA comparison reports all ten `MATCH`, all layout issue lists are empty, and approval history preserves old/new hashes and changed regions. | Baseline updates remain explicit and reviewable. | HIGH |
+| Deterministic design-quality review | LIVE | `DesignQualityReview` maps DESIGN.md, tokens, contracts, accessibility, visual evidence, Executive View, touch targets, approval clarity, baseline integrity, and evidence references. All rubric categories pass and Judge cannot override deterministic failures. | Redesign work must maintain a zero-failure gate. | HIGH |
+| Verification Contract design evidence | LIVE | Design token, component, SSE, accessibility, baseline, visual diff, rubric, reduced-motion, and responsive evidence types are registered. Passing state plus durable references are required; deterministic failures reject verification. | Future UI missions must assemble all mandatory evidence into one verified mission package. | HIGH |
+
+## Pre-Redesign Runtime Truth Decision
+
+**READY_FOR_MAJOR_UI_REDESIGN**
+
+Runtime truth remains valid and the native design-quality foundation passes without a parallel frontend. The hidden chat command path and dead listeners are removed; the only command form binds once to `/api/executive/commands`. Required token warnings and exemptions are zero. Three real BrowserRuntime accessibility modes pass 14/14 checks with no failures, warnings, or untested checks. Ten approved visual states match exactly with no overflow, clipping, or overlap findings. SSE concurrency and the full 359-test suite pass.
+
+This decision authorizes major UI redesign work through the existing frontend and canonical Executive path. It does not authorize a new frontend, synthetic events, automatic baseline updates, or bypassing the deterministic design gate.
 
 Missing credentials are secondary blockers for Agent Reach, Polygon, GitHub, RunPod, and every social connector. Adding credentials alone would not make those capabilities live because their adapters are also missing.
 
@@ -236,9 +257,9 @@ Missing credentials are secondary blockers for Agent Reach, Polygon, GitHub, Run
 4. **Semantic verification is incomplete.** Runtime truth is enforced, but generated claims and domain-specific artifacts still need deterministic validators.
 5. **Mission lifecycle hardening remains.** Durable pause/resume/recovery/cancellation exist, but there is no cross-process ownership lease, external timeout scheduler, or multi-process soak proof.
 6. **Flint governance is incomplete.** Trusted retrieval is live, but legacy backfill, privacy, retention, stale-memory, and cross-scope authorization policies are not complete.
-7. **Engineering execution is incomplete.** Claude Code/Codex helpers are orphaned, `test.run` is missing, and there is no isolated coding runtime.
-8. **Browser automation is only URL launch.** Fusion cannot inspect, click, type, capture, or verify browser outcomes.
-9. **Verification coverage cannot exceed runtime coverage.** Missing browser-control, coding, test, document, data, and external connector adapters also lack executable evidence collectors.
+7. **Untrusted-code isolation is absent.** Bounded coding is live, but it still runs under host process controls rather than a CPU/memory/network sandbox.
+8. **Browser recovery and approval identity remain incomplete.** Browser control is live, but sessions are process-local and consequential continuation lacks authenticated actor identity.
+9. **Verification coverage cannot exceed runtime coverage.** Missing document, data, and external connector adapters also lack executable evidence collectors.
 10. **The visible event stream is reconstructed after synchronous execution.** Presence events are real, but the primary UI does not receive them live as execution progresses.
 
 ## Fusion Law Check

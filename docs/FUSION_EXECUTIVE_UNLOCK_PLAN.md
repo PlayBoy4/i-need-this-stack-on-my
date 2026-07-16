@@ -1,6 +1,6 @@
 # FusionDesk Executive Unlock Plan
 
-Audit date: 2026-07-15
+Audit date: 2026-07-16
 Source of truth: `docs/FUSION_CAPABILITY_MATRIX.md`
 
 ## Objective
@@ -10,6 +10,21 @@ Unlock FusionDesk as a coherent Executive assistant without adding duplicate sys
 `Command Center -> Executive -> Reality Context -> Mission Runtime -> Capability Resolver -> Mission Lifecycle -> Seat Assignment -> RuntimeDispatcher -> Verification Contract -> Tool/Model Runtime -> Judge -> Flint Retrieval -> Verified Result`
 
 Each item below states the capability Fusion gains. External systems may be studied later, but implementation must remain native to FusionDesk's contracts.
+
+## Design-Ready Checkpoint Truth
+
+- Executive Planner: **IMPLEMENTED**
+- Mission Requirements: **COMPLETE**
+- Runtime truth enforcement: **COMPLETE**
+- Durable capability proofs: **IMPLEMENTED**
+- Design tokens: **IMPLEMENTED**
+- Component contracts: **IMPLEMENTED**
+- SSE concurrency: **VERIFIED**
+- Accessibility automation: **VERIFIED**
+- Visual baselines: **VERIFIED**
+- Design-quality rubric: **IMPLEMENTED**
+- Baseline blockers: **CLEARED**
+- Major redesign readiness: **READY_FOR_MAJOR_UI_REDESIGN**
 
 ## Implementation Status
 
@@ -21,7 +36,29 @@ Each item below states the capability Fusion gains. External systems may be stud
 | Flint Semantic Retrieval | COMPLETE_WITH_GOVERNANCE_REMAINING | Trusted semantic records, deterministic ranking, score explanations, provenance, immutable conflict records, verified mission indexing, and bounded pre-planning recall are implemented and tested; privacy, retention, and stale-memory governance remain. |
 | Internet Intelligence | COMPLETE_WITH_PROVIDER_DEPENDENCY | OpenRouter public search, safe HTTPS retrieval, provenance, freshness, evidence synthesis, Verification Contract, Judge handoff, and trusted Flint indexing completed a live Command Center mission; continued public search depends on OpenRouter availability, credentials, and account budget. |
 | Browser Control | COMPLETE_WITH_PROCESS_LOCAL_SESSIONS | Chrome CDP actions, approval policy, evidence verification, and local/public proofs are complete; browser sessions and ownership remain process-local and are not replayed after restart. |
-| Bounded Coding and Test Runtime | PARTIAL_VERIFICATION_BLOCKED | Repository-scoped inspect/patch/test/diff/rollback/close operations, verification, evidence, and failure cleanup are implemented and tested. The live mission proved fail-patch-pass and physical rollback; final post-fix completion is blocked by provider HTTP 402 and a safety-review denial. |
+| Bounded Coding and Test Runtime | COMPLETE_WITH_HOST_ISOLATION_REMAINING | Post-restart mission `create-an-isolated-coding-proof-work-6befc16a` completed inspect/fail/patch/pass/diff/Judge/Flint/rollback/close with final `VERIFIED` status. Host-level CPU, memory, process, and network isolation remains a separate capability. |
+| Mission Requirements Enforcement | COMPLETE | Commands, plans, and missions persist mandatory capability/evidence contracts; compilation and completion gates prevent model/Judge substitution. |
+| Durable Capability Proof Projection | COMPLETE_WITH_PROVIDER_HEALTH_DEPENDENCY | Connector-qualified local proofs rehydrate after restart; provider-backed proofs become `STALE_PROOF` until current health is observed. |
+| Pre-Redesign Runtime Truth | READY_FOR_MAJOR_UI_REDESIGN | Runtime truth remains valid. One Executive command path, zero required token warnings, real SSE concurrency, three complete BrowserRuntime accessibility audits, ten matching approved baselines, and a passing deterministic design review authorize redesign through the existing frontend. |
+
+## Design Baseline Gate
+
+**Capability gained:** Fusion can evaluate future interface changes against deterministic design, accessibility, event-truth, and screenshot evidence without adding a frontend framework or a second QA path.
+
+- COMPLETE: machine-readable tokens cover color, semantic state, surface, text, spacing, radii, borders, elevation, glow, layout, typography, motion, reduced motion, breakpoints, touch, focus, and contrast.
+- COMPLETE: 13 native component contracts define required data, states, accessibility, keyboard behavior, responsive behavior, evidence, and forbidden fake states.
+- COMPLETE: SSE uses persisted Executive View events, stable IDs, independent clients, `Last-Event-ID`, bounded heartbeat metadata, and no second event queue.
+- COMPLETE: Verification Contract and Presence Engine recognize the design evidence and event contracts.
+- COMPLETE: the hidden legacy `chatForm`, prompt, chat listeners, session bootstrap, and dead mission-form listener are removed; one Executive command form remains.
+- COMPLETE: visible labels, bounded polite/assertive announcements, persistent mission state, 44px controls, explicit reduced motion, focus, and status text pass.
+- COMPLETE: required token warnings are zero; exemptions are empty and generated CSS matches the JSON source.
+- COMPLETE: ten approved desktop/mobile/zoom/reduced-motion fixture baselines are stored and exact pixel comparison reports `MATCH` with no layout issues.
+- COMPLETE: three live BrowserRuntime accessibility audits pass 14/14 checks with zero `FAILED`, `WARNING`, or `NOT_TESTED`.
+- COMPLETE: baseline approval history preserves prior and approved hashes, changed regions, reasons, and QA modes.
+
+Readiness decision: **READY_FOR_MAJOR_UI_REDESIGN**.
+
+Major redesign may now begin through the current vanilla frontend and canonical Executive APIs. Every redesign increment must rerun token generation, focused design tests, full tests, registry validation, and the ordinary non-updating baseline command before any explicit visual approval.
 
 ## Delivery Gates
 
@@ -187,17 +224,17 @@ Phase gate:
 
 Code creation and verification.
 
-### 1. Bounded Coding Runtime — PARTIAL_VERIFICATION_BLOCKED
+### 1. Bounded Coding Runtime — COMPLETE_WITH_HOST_ISOLATION_REMAINING
 
 **Capability gained:** Fusion can inspect, patch, and verify code rather than only generate text or replace files.
 
 - COMPLETE: repository scope, allowed/denied paths, bounded patch format, before/after hashes, diff evidence, rollback, and workspace closure.
 - COMPLETE: canonical Capability Resolver, Mission Runtime, RuntimeDispatcher, Verification Contract, Judge, and Flint integration without a duplicate execution path.
 - COMPLETE: sensitive paths, `.env`, `.git`, secrets, and `phone/claude-screen-to-phone` are denied; commit and push are unavailable.
-- BLOCKED: repeat the final Command Center proof after provider credits and safety approval permit the bounded Judge call.
+- COMPLETE: post-restart Command Center mission `create-an-isolated-coding-proof-work-6befc16a` completed the full bounded proof with Fable Judge and Flint evidence.
 - REMAINING: optional coding-model generation must stay under Seat Assignment and Model Router control if acquired later.
 
-### 2. Test Runtime — PARTIAL_VERIFICATION_BLOCKED
+### 2. Test Runtime — COMPLETE_WITH_HOST_ISOLATION_REMAINING
 
 **Capability gained:** Fusion can execute the relevant test suite and persist objective validation.
 
@@ -233,7 +270,7 @@ Code creation and verification.
 Phase gate:
 
 - One Executive mission inspects a repository, patches code, runs targeted and full tests, judges evidence, saves memory, and returns a verified diff without bypassing Executive.
-- CURRENT: unit, integration, registry, and full-suite gates pass. Command Center proof reached failing test, patch, passing test, Judge, Flint save, and physical rollback, but final post-fix end-to-end verification remains blocked by provider budget and safety review. Phase 3 is not promoted to COMPLETE.
+- CURRENT: the post-restart Command Center proof reached expected failing test, patch, passing test, Judge, Flint save, physical rollback, restored-file inspection, workspace close, and final `VERIFIED` completion. Host-level isolation remains a separate production hardening gate.
 
 ## PHASE 4 — Voice Interface
 

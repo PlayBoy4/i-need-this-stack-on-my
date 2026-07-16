@@ -1,0 +1,49 @@
+{
+  "approval_status": "UNCHANGED",
+  "baseline_reference": "/Users/landlord/Documents/Codex/2026-06-24/i-need-this-stack-on-my/dashboard/visual-baselines/approved/mobile-idle.png",
+  "captured_at": "2026-07-16T20:25:16Z",
+  "changed_region_summary": {
+    "bounding_box": null,
+    "changed_pixels": 0,
+    "changed_ratio": 0.0
+  },
+  "current_reference": "/Users/landlord/Documents/Codex/2026-06-24/i-need-this-stack-on-my/dashboard/visual-baselines/current/mobile-idle.png",
+  "deterministic_region_masks": [],
+  "diff_result": {
+    "baseline_dimensions": {
+      "height": 844,
+      "width": 390
+    },
+    "baseline_hash": "c7fd9a2caecb2d8c53e7d08289d8f548d610fdfb2251e83172e5647b2569b8cd",
+    "changed_bounding_box": null,
+    "changed_pixels": 0,
+    "changed_ratio": 0.0,
+    "compared_pixels": 329160,
+    "comparison_method": "exact_rgba_pixel_diff",
+    "current_dimensions": {
+      "height": 844,
+      "width": 390
+    },
+    "current_hash": "c7fd9a2caecb2d8c53e7d08289d8f548d610fdfb2251e83172e5647b2569b8cd",
+    "dimensions_match": true,
+    "previous_baseline_hash": "c7fd9a2caecb2d8c53e7d08289d8f548d610fdfb2251e83172e5647b2569b8cd",
+    "state": "MATCH"
+  },
+  "layout_issues": [],
+  "name": "mobile-idle",
+  "page_state": "idle",
+  "pixel_dimensions": {
+    "height": 844,
+    "width": 390
+  },
+  "qa_mode": {
+    "reduced_motion": false,
+    "zoom": 1.0
+  },
+  "screenshot_hash": "c7fd9a2caecb2d8c53e7d08289d8f548d610fdfb2251e83172e5647b2569b8cd",
+  "screenshot_path": "/Users/landlord/Documents/Codex/2026-06-24/i-need-this-stack-on-my/dashboard/visual-baselines/current/mobile-idle.png",
+  "viewport": {
+    "height": 844,
+    "width": 390
+  }
+}

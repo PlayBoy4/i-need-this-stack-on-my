@@ -31,9 +31,11 @@ if str(ROOT) not in sys.path:
 from fusiondesk.core import (
     BugReadyAgent,
     ExecutiveCommandCenter,
+    ExecutivePlanner,
     ExecutiveView,
     MissionRuntime,
     PresenceEngine,
+    PlannerFailure,
     RealityContextCollector,
     SeatAssignmentEngine,
 )
@@ -43,6 +45,7 @@ from fusiondesk.core.execution import (
     resolve_executable_model,
 )
 from fusiondesk.core.reality_context import capability_access_report
+from fusiondesk.core.executive_event_stream import ExecutiveEventStream
 
 STATIC = ROOT / "dashboard" / "static"
 LOG_DIR = ROOT / "dashboard" / "logs"
@@ -198,6 +201,7 @@ class SessionStore:
 SESSION_STORE = SessionStore(SESSION_STORE_PATH)
 MISSION_RUNTIME = MissionRuntime.load()
 EXECUTIVE_COMMAND_CENTER = ExecutiveCommandCenter(mission_runtime=MISSION_RUNTIME)
+EXECUTIVE_PLANNER = EXECUTIVE_COMMAND_CENTER.executive_planner
 EXECUTIVE_VIEW = ExecutiveView()
 BUGREADY_AGENT = BugReadyAgent(INCIDENT_STORE_PATH)
 TELEGRAM_SERVICE = None
@@ -1073,6 +1077,47 @@ def executive_contract_command_status(
     }
 
 
+def executive_plan_response(
+    payload: dict,
+    planner: ExecutivePlanner | None = None,
+) -> dict:
+    raw_command = str(payload.get("command") or "").strip()
+    if not raw_command:
+        return {"ok": False, "message": "command is required.", "status_code": 400}
+    active_planner = planner or EXECUTIVE_PLANNER
+    try:
+        result = active_planner.plan_text(raw_command, source=str(payload.get("source") or "api"))
+    except (ValueError, TypeError) as exc:
+        return {"ok": False, "message": str(exc), "status_code": 400}
+    except PlannerFailure as exc:
+        return {
+            "ok": False,
+            "message": str(exc),
+            "status": "FAILED",
+            "events": exc.events,
+            "status_code": 500,
+        }
+    return {
+        "ok": True,
+        **result,
+        "evidence": (result.get("plan") or {}).get("evidence") or [],
+    }
+
+
+def executive_plan_status(
+    plan_id: str,
+    planner: ExecutivePlanner | None = None,
+) -> dict:
+    result = (planner or EXECUTIVE_PLANNER).get_plan(plan_id)
+    if not result:
+        return {"ok": False, "message": "Executive plan not found.", "status_code": 404}
+    return {
+        "ok": True,
+        **result,
+        "evidence": (result.get("plan") or {}).get("evidence") or [],
+    }
+
+
 def mission_lifecycle_response(
     mission_id: str,
     action: str,
@@ -1697,33 +1742,27 @@ class Handler(BaseHTTPRequestHandler):
             trace("stream.client_disconnected", error=str(exc))
             return False
 
-    def send_executive_event_stream(self, payload: dict) -> None:
-        """Replay persisted Executive events once; this is not a synthetic live loop."""
+    def send_executive_event_stream(
+        self,
+        snapshot_provider,
+        *,
+        last_event_id: str | None = None,
+    ) -> None:
+        """Stream persisted Executive events; no synthetic mission events are created."""
         self.send_response(200)
         self.send_header("content-type", "text/event-stream")
         self.send_header("cache-control", "no-store, max-age=0")
-        self.send_header("connection", "close")
+        self.send_header("connection", "keep-alive")
+        self.send_header("x-accel-buffering", "no")
         self.end_headers()
-        executive = payload.get("executive") or {}
-        for event in executive.get("timeline") or []:
-            event_id = str(event.get("event_id") or "")
-            body = json.dumps(event, separators=(",", ":"))
+        stream = ExecutiveEventStream(snapshot_provider)
+        for frame in stream.frames(last_event_id=last_event_id):
             try:
-                if event_id:
-                    self.wfile.write(f"id: {event_id}\n".encode("utf-8"))
-                self.wfile.write(b"event: executive.event\n")
-                self.wfile.write(f"data: {body}\n\n".encode("utf-8"))
+                self.wfile.write(frame.encode())
                 self.wfile.flush()
             except (BrokenPipeError, ConnectionResetError, OSError) as exc:
                 trace("executive.events.client_disconnected", error=str(exc))
                 return
-        snapshot = json.dumps(executive, separators=(",", ":"))
-        try:
-            self.wfile.write(b"event: executive.snapshot\n")
-            self.wfile.write(f"data: {snapshot}\n\n".encode("utf-8"))
-            self.wfile.flush()
-        except (BrokenPipeError, ConnectionResetError, OSError) as exc:
-            trace("executive.events.client_disconnected", error=str(exc))
         self.close_connection = True
 
     def stream_fusiondesk_chat(self, prompt: str, session_id: str | None = None) -> None:
@@ -1809,11 +1848,11 @@ class Handler(BaseHTTPRequestHandler):
             )
             return
         if path == "/api/executive/events":
+            command_id = (query.get("command_id") or [None])[0]
+            mission_id = (query.get("mission_id") or [None])[0]
             self.send_executive_event_stream(
-                executive_view_snapshot(
-                    command_id=(query.get("command_id") or [None])[0],
-                    mission_id=(query.get("mission_id") or [None])[0],
-                )
+                lambda: executive_view_snapshot(command_id=command_id, mission_id=mission_id),
+                last_event_id=self.headers.get("Last-Event-ID") or (query.get("last_event_id") or [None])[0],
             )
             return
         if path == "/api/executive/commands":
@@ -1822,6 +1861,12 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/api/executive/command/"):
             command_id = path.rsplit("/", 1)[-1]
             result = executive_contract_command_status(command_id)
+            status_code = int(result.pop("status_code", 200))
+            self.send_json(result, status_code)
+            return
+        if path.startswith("/api/executive/plan/"):
+            plan_id = path.rsplit("/", 1)[-1]
+            result = executive_plan_status(plan_id)
             status_code = int(result.pop("status_code", 200))
             self.send_json(result, status_code)
             return
@@ -1876,7 +1921,15 @@ class Handler(BaseHTTPRequestHandler):
             return
         target = STATIC / ("index.html" if path == "/" else path.lstrip("/"))
         if target.resolve().is_relative_to(STATIC.resolve()) and target.exists():
-            ctype = "text/html" if target.suffix == ".html" else "text/css" if target.suffix == ".css" else "application/javascript"
+            ctype = (
+                "text/html"
+                if target.suffix == ".html"
+                else "text/css"
+                if target.suffix == ".css"
+                else "application/json"
+                if target.suffix == ".json"
+                else "application/javascript"
+            )
             self.serve_file(target, ctype)
             return
         self.send_error(404)
@@ -2006,6 +2059,12 @@ class Handler(BaseHTTPRequestHandler):
             trace("router.executive.command.contract", route_selected="executive_router", skipped_local_model=True)
             result = executive_contract_command_response(payload)
             status_code = int(result.pop("status_code", 200 if result.get("ok") else 422))
+            self.send_json(result, status_code)
+            return
+        if path == "/api/executive/plan":
+            trace("router.executive.plan", route_selected="executive_planner", skipped_local_model=True)
+            result = executive_plan_response(payload)
+            status_code = int(result.pop("status_code", 200 if result.get("ok") else 500))
             self.send_json(result, status_code)
             return
         if path == "/api/command":

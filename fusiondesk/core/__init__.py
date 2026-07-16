@@ -11,6 +11,7 @@ from .browser_runtime import (
     BrowserSession,
 )
 from .capability_resolver import CapabilityResolver
+from .component_contracts import COMPONENT_CONTRACTS, ComponentContract, validate_component_contracts
 from .coding_runtime import (
     CodeChangeRequest,
     CodingRuntime,
@@ -31,6 +32,17 @@ from .executive_command import (
     RiskLevel,
 )
 from .executive_command_center import ExecutiveCommandCenter
+from .executive_planner import (
+    CapabilityOfficeProjection,
+    EngineeringOfficeProjection,
+    ExecutiveOfficeProjection,
+    ExecutivePlan,
+    ExecutivePlanner,
+    ExecutiveRecommendation,
+    PlannerDecision,
+    PlannerFailure,
+    ResearchOfficeProjection,
+)
 from .executive_router import ExecutiveRouteDecision, ExecutiveRouter
 from .executive_view import (
     CapabilityOfficeState,
@@ -40,6 +52,10 @@ from .executive_view import (
     ResearchOfficeState,
     VoiceCommandContract,
 )
+from .executive_event_stream import ExecutiveEventStream, SSEFrame
+from .accessibility_verifier import AccessibilityCheck, AccessibilityVerifier
+from .design_quality import DesignQualityReview, DesignRubricResult
+from .design_tokens import DesignTokenValidation, DesignTokenValidator, DesignValidationIssue
 from .execution import ExecutionEngine
 from .flint_retrieval import FlintRetrieval
 from .internet_intelligence import (
@@ -72,6 +88,7 @@ from .verification_contract import (
     VerificationResult,
     VerificationState,
 )
+from .visual_baseline import BaselineApprovalRequired, VisualBaselineManager, VisualBaselineRecord
 
 __all__ = [
     "BugReadyAgent",
@@ -83,6 +100,11 @@ __all__ = [
     "BrowserRuntime",
     "BrowserSession",
     "CapabilityResolver",
+    "COMPONENT_CONTRACTS",
+    "ComponentContract",
+    "validate_component_contracts",
+    "AccessibilityCheck",
+    "AccessibilityVerifier",
     "CodeChangeRequest",
     "CodingRuntime",
     "CodingWorkspace",
@@ -99,8 +121,24 @@ __all__ = [
     "ExecutiveResponse",
     "ExecutiveRouteDecision",
     "ExecutiveRouter",
+    "ExecutivePlan",
+    "ExecutivePlanner",
+    "ExecutiveRecommendation",
+    "PlannerDecision",
+    "PlannerFailure",
+    "ResearchOfficeProjection",
+    "CapabilityOfficeProjection",
+    "EngineeringOfficeProjection",
+    "ExecutiveOfficeProjection",
     "ExecutiveState",
     "ExecutiveView",
+    "ExecutiveEventStream",
+    "SSEFrame",
+    "DesignQualityReview",
+    "DesignRubricResult",
+    "DesignTokenValidation",
+    "DesignTokenValidator",
+    "DesignValidationIssue",
     "ExecutionEngine",
     "FailureReason",
     "FlintRetrieval",
@@ -140,6 +178,9 @@ __all__ = [
     "VerificationRequest",
     "VerificationResult",
     "VerificationState",
+    "BaselineApprovalRequired",
+    "VisualBaselineManager",
+    "VisualBaselineRecord",
     "VoiceCommandContract",
     "is_reality_context_command",
     "repair_level_for_action",

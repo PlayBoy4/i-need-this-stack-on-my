@@ -136,7 +136,8 @@ def test_dashboard_stays_clean_when_healthy():
 
     assert 'id="bugreadyAlert" class="bugready-alert hidden"' in html
     assert "/api/diagnostics/incidents" in app
-    assert 'api("/api/diagnostics/scan"' not in app.split("async function refresh()")[1].split("function introMessage()")[0]
+    refresh_body = app.split("async function refresh()")[1].split("async function loadTradeMaster()")[0]
+    assert 'api("/api/diagnostics/scan"' not in refresh_body
 
 
 def test_dashboard_diagnostics_scan_helper_uses_supplied_snapshot(tmp_path):

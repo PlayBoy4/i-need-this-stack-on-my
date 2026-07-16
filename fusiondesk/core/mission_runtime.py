@@ -18,6 +18,7 @@ from typing import Any
 from .capability_resolver import CapabilityResolver
 from .flint_retrieval import FlintRetrieval
 from .mission_lifecycle import MissionLifecycle, MissionState
+from .mission_requirements import MissionRequirements, validate_compilation, validate_execution
 from .model_router import ModelRouter
 from .reality_context import build_reality_audit_prompt, format_reality_context_for_prompt, is_reality_context_command, redact_secrets
 from .runtime_dispatcher import RuntimeDispatcher
@@ -666,11 +667,34 @@ class MissionRuntime:
                 "command_id": executive_context.get("command_id"),
                 "intent": executive_context.get("intent"),
                 "route_decision": executive_context.get("route_decision"),
+                "executive_plan": executive_context.get("executive_plan"),
             }
+            mission["mission_requirements"] = dict(executive_context.get("mission_requirements") or {})
             mission.setdefault("progress_events", []).extend(
                 dict(event)
                 for event in executive_context.get("events") or []
                 if event.get("stage") in {"command.interpreted", "command.routed"}
+                or str(event.get("stage") or "").startswith("planner.")
+            )
+        if not mission.get("mission_requirements"):
+            intent = ((mission.get("executive_command") or {}).get("intent") or {})
+            mission["mission_requirements"] = MissionRequirements.from_intent(
+                raw_input=user_goal,
+                intent_type=str(intent.get("intent_type") or "analyze"),
+                requested_outcome=user_goal,
+                required_capabilities=required_capabilities or intent.get("required_capabilities") or [],
+                success_criteria=intent.get("success_criteria") or ("Verified mission outcome",),
+            ).to_dict()
+        mission.setdefault("progress_events", []).append(
+            self._event(
+                "mission.requirements.created",
+                "Canonical mission requirements persisted before planning.",
+                required_capabilities=mission["mission_requirements"].get("required_capabilities"),
+            )
+        )
+        if mission["mission_requirements"].get("provenance_required"):
+            mission.setdefault("progress_events", []).append(
+                self._event("research.provenance.required", "Retrieved public-source provenance is mandatory.")
             )
         if reality_context:
             mission["reality_context"] = reality_context
@@ -682,6 +706,10 @@ class MissionRuntime:
                     collector=reality_context.get("collector"),
                     collector_failures=reality_context.get("collector_failures", []),
                 )
+            )
+            mission.setdefault("progress_events", []).extend(
+                dict(event)
+                for event in ((reality_context.get("capability_access") or {}).get("proof_events") or [])
             )
         mission.setdefault("progress_events", []).append(
             self._event("memory.retrieval.started", "Searching trusted Flint memory before planning.")
@@ -764,6 +792,26 @@ class MissionRuntime:
         )
         mission.setdefault("progress_events", []).extend((capability_resolution.get("events") or [])[resolution_event_count:])
         mission["runtime_steps"] = runtime_steps
+        compilation_validation = validate_compilation(mission["mission_requirements"], runtime_steps)
+        mission["compilation_validation"] = compilation_validation
+        mission.setdefault("progress_events", []).append(
+            self._event(
+                "mission.compilation.validated" if compilation_validation["ok"] else "mission.compilation.failed",
+                "Compiled runtime steps satisfy mission requirements."
+                if compilation_validation["ok"]
+                else "Compiled runtime steps omit mandatory mission capabilities.",
+                failures=compilation_validation.get("failures"),
+            )
+        )
+        mission.setdefault("progress_events", []).append(
+            self._event(
+                "mission.requirements.validated" if compilation_validation["ok"] else "mission.requirements.failed",
+                "Mission requirements are executable."
+                if compilation_validation["ok"]
+                else "Mission requirements failed deterministic compilation validation.",
+                failures=compilation_validation.get("failures"),
+            )
+        )
         capability_resolution["runtime_steps"] = [
             {
                 "step_id": step.get("step_id"),
@@ -777,6 +825,8 @@ class MissionRuntime:
         mission["approvals_required"] = mission.get("mission_type") == SELF_IMPROVEMENT or any(
             task.get("seat") in {"TradeMaster", "Automation Lab"} for task in tasks
         )
+        if not compilation_validation["ok"]:
+            return self._fail_requirements_before_execution(mission, compilation_validation, started)
         self.mission_lifecycle.transition(
             mission,
             MissionState.EXECUTING,
@@ -811,6 +861,61 @@ class MissionRuntime:
         mission["verification_status"] = runtime_verification
         mission["verified_response"] = ""
         mission["elapsed_ms"] = round((time.perf_counter() - started) * 1000, 2)
+        self.save_mission_memory(mission)
+        return mission
+
+    def _fail_requirements_before_execution(
+        self,
+        mission: dict[str, Any],
+        validation: dict[str, Any],
+        started: float,
+    ) -> dict[str, Any]:
+        """Persist a deterministic planning failure without dispatching weaker steps."""
+
+        mission["execution"] = {
+            "connector": "mission_requirements",
+            "model": None,
+            "attempts": [],
+            "error": "REQUIRED_CAPABILITY_NOT_COMPILED",
+            "runtime_steps": mission.get("runtime_steps") or [],
+            "executed_capabilities": [],
+        }
+        for step in mission["execution"]["runtime_steps"]:
+            if step.get("step_type") == "capability_unavailable":
+                step["status"] = "failed"
+                step["error"] = (step.get("inputs") or {}).get("failure_reason") or "Required capability is unavailable."
+        mission["requirements_validation"] = validation
+        mission["runtime_verification"] = {
+            "state": VerificationState.FAILED.value,
+            "failure_reasons": list(validation.get("failures") or []),
+            "confidence": 0.0,
+            "verified_at": utc_now(),
+        }
+        mission["verification"] = dict(mission["runtime_verification"])
+        mission["verification_status"] = {
+            "state": VerificationState.FAILED.value,
+            "verified_at": mission["verification"]["verified_at"],
+            "confidence": 0.0,
+        }
+        mission["final_answer"] = "Execution blocked because mandatory mission capabilities were not compiled."
+        mission["verified_response"] = ""
+        mission.setdefault("failures", []).extend(
+            {"type": item.get("code"), "reason": item.get("message"), "at": utc_now(), "details": dict(item)}
+            for item in validation.get("failures") or []
+        )
+        self.mission_lifecycle.transition(
+            mission,
+            MissionState.FAILED,
+            next_action="repair runtime compilation or restore the required capability",
+            reason="Deterministic mission requirements validation failed before execution.",
+        )
+        mission["elapsed_ms"] = round((time.perf_counter() - started) * 1000, 2)
+        mission["proof"] = {
+            "requirements": validation,
+            "executed_capabilities": [],
+            "model_invoked": False,
+            "judge_invoked": False,
+        }
         self.save_mission_memory(mission)
         return mission
 
@@ -876,8 +981,24 @@ class MissionRuntime:
         )
         flint_verifications = self._verify_flint_memory(mission, saved_path, recalled)
         mission["flint_verification"] = self._aggregate_verifications(flint_verifications)
+        executed_steps = (mission.get("execution") or {}).get("runtime_steps", mission.get("runtime_steps") or [])
+        requirements_validation = validate_execution(mission.get("mission_requirements") or {}, executed_steps)
+        mission["requirements_validation"] = requirements_validation
+        mission.setdefault("progress_events", []).append(
+            self._event(
+                "mission.requirements.validated" if requirements_validation["ok"] else "mission.requirements.failed",
+                "Executed evidence satisfies mission requirements."
+                if requirements_validation["ok"]
+                else "Executed evidence does not satisfy mandatory mission requirements.",
+                failures=requirements_validation.get("failures"),
+            )
+        )
+        if any(item.get("code") == "REQUIRED_PROVENANCE_MISSING" for item in requirements_validation.get("failures") or []):
+            mission.setdefault("progress_events", []).append(
+                self._event("research.provenance.missing", "Required retrieved-source provenance is missing.")
+            )
         mission["verification"] = self._aggregate_verifications(
-            [runtime_verification, *flint_verifications]
+            [runtime_verification, *flint_verifications, requirements_validation]
         )
         mission["verification_status"] = {
             "state": mission["verification"]["state"],
@@ -1127,6 +1248,7 @@ class MissionRuntime:
     def _build_runtime_steps(self, mission: dict[str, Any], seat_plan: dict[str, Any]) -> list[dict[str, Any]]:
         goal = str(mission.get("user_goal") or "").strip()
         lowered = goal.casefold()
+        required_capabilities = set((mission.get("mission_requirements") or {}).get("required_capabilities") or [])
         steps: list[dict[str, Any]] = []
 
         if "isolated coding proof workspace" in lowered:
@@ -1280,7 +1402,7 @@ class MissionRuntime:
                 self._judge_runtime_step("step-04", mission),
             ]
 
-        public_research = self._matches(
+        public_research = bool(required_capabilities & {"research.search", "research.fetch_url"}) or self._matches(
             lowered,
             (
                 "search web",
@@ -1319,7 +1441,10 @@ class MissionRuntime:
                 self._judge_runtime_step("step-02", mission),
             ]
 
-        if self._matches(lowered, ("inspect repository", "inspect the repository", "repository inspection", "repo inspection")):
+        if "repository.inspect" in required_capabilities or self._matches(
+            lowered,
+            ("inspect repository", "inspect the repository", "repository inspection", "repo inspection"),
+        ):
             return [
                 self._runtime_step("step-01", "shell_command", "researcher", "safe_shell", {"command": "git rev-parse --show-toplevel"}),
                 self._runtime_step("step-02", "shell_command", "researcher", "safe_shell", {"command": "git status --short"}),

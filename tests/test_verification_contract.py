@@ -162,3 +162,44 @@ def test_output_without_proof_cannot_claim_completion():
     assert result.state is VerificationState.UNVERIFIABLE
     assert result.verified is False
     assert result.to_dict()["state"] != "VERIFIED"
+
+
+def test_design_evidence_verifies_only_with_passing_state_and_references():
+    result = VerificationContract().verify(
+        request(
+            capability="design.visual.diff",
+            runtime="browser_runtime",
+            proof={
+                "state": "PASSED",
+                "evidence_references": [
+                    "dashboard/visual-baselines/approved/desktop-idle.png",
+                    "dashboard/visual-baselines/current/desktop-idle.png",
+                ],
+            },
+            output={"state": "PASSED", "changed_pixels": 0},
+        )
+    )
+
+    assert result.state is VerificationState.VERIFIED
+    assert result.confidence == 1.0
+
+
+def test_deterministic_design_failure_cannot_be_verified():
+    result = VerificationContract().verify(
+        request(
+            capability="design.review",
+            runtime="design_quality",
+            proof={
+                "state": "FAILED",
+                "evidence_references": ["dashboard/visual-baselines/design-qa-report.json"],
+                "deterministic_failures": ["accessibility"],
+            },
+            output={"state": "FAILED"},
+        )
+    )
+
+    assert result.state is VerificationState.FAILED
+    assert {reason.code for reason in result.failure_reasons} >= {
+        "design_check_failed",
+        "deterministic_design_failure",
+    }

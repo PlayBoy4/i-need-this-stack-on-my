@@ -39,6 +39,10 @@ EXECUTABLE_STATES = {"LIVE", "PARTIAL"}
 
 STATE_MAP = {
     "LIVE_AND_REACHABLE": "LIVE",
+    "IMPLEMENTED_AWAITING_PROOF": "PARTIAL",
+    "DEGRADED": "PARTIAL",
+    "STALE_PROOF": "PARTIAL",
+    "MISSING_CONFIGURATION": "MISSING_CONFIGURATION",
     "WIRED_BUT_MISSING_CONFIGURATION": "MISSING_CONFIGURATION",
     "WIRED_BUT_MISSING_CREDENTIAL": "MISSING_CREDENTIAL",
     "REGISTERED_BUT_NOT_WIRED": "MISSING_ADAPTER",
@@ -451,9 +455,15 @@ class CapabilityResolver:
         runtime, adapter = self._split_runtime(runtime_mapping)
         registry_state = str(row.get("state") or "UNKNOWN")
         status = self._normalize_state(registry_state, connector, row, runtime_mapping)
+        provider_state = str(row.get("provider_state") or "")
+        if registry_state == "DEGRADED" and provider_state in {
+            "RATE_LIMITED", "AUTH_FAILED", "PROVIDER_ERROR", "EGRESS_BLOCKED", "DISABLED"
+        }:
+            status = provider_state
         missing_credentials = list(row.get("missing_environment_variables") or [])
         return {
             "capability_id": capability_id,
+            "capability_key": row.get("capability_key") or f"{connector.get('id') or 'unknown'}:{capability_id}",
             "name": self._humanize(capability_id),
             "description": f"{connector.get('description') or connector.get('name') or 'Registered capability'} Capability: {capability_id}.",
             "category": str(connector.get("category") or "unknown"),
@@ -471,6 +481,7 @@ class CapabilityResolver:
             "configured": bool(row.get("configured", not missing_credentials)),
             "reachable": bool(row.get("reachable")),
             "registry_state": registry_state,
+            "public_state": registry_state,
             "failure_reason": row.get("failure_reason"),
             "missing_credentials": missing_credentials,
             "setup_location": row.get("setup_location"),
@@ -673,6 +684,7 @@ class CapabilityResolver:
     def _unknown_contract(self, capability_id: str, generated_at: str) -> dict[str, Any]:
         return {
             "capability_id": capability_id,
+            "capability_key": f"unregistered:{capability_id}",
             "name": self._humanize(capability_id),
             "description": "No matching capability exists in the FusionDesk registry.",
             "category": "unknown",
@@ -690,6 +702,7 @@ class CapabilityResolver:
             "configured": False,
             "reachable": False,
             "registry_state": "UNKNOWN",
+            "public_state": "UNKNOWN",
             "failure_reason": f"Capability {capability_id} is not registered.",
             "missing_credentials": [],
             "setup_location": None,

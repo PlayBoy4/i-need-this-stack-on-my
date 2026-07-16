@@ -231,10 +231,13 @@ def test_seat_assignment_timeout_reports_exact_stage(monkeypatch):
     assert result["error_stage"] == "seat_assignment.engine"
 
 
-def test_ui_routes_fusiondesk_commands_to_assign_endpoint():
+def test_ui_exposes_only_the_canonical_executive_command_path():
     source = Path("dashboard/static/app.js").read_text()
+    html = Path("dashboard/static/index.html").read_text()
 
-    assert "isFusionDeskCommand(prompt)" in source
-    assert 'fetch("/api/chat/stream"' in source
-    assert '"assign seats"' in source
-    assert '"trademaster"' in source
+    assert source.count('api("/api/executive/commands"') == 1
+    assert 'fetch("/api/chat/stream"' not in source
+    assert 'api("/api/chat"' not in source
+    assert "chatForm" not in source
+    assert 'id="chatForm"' not in html
+    assert 'id="executiveForm"' in html

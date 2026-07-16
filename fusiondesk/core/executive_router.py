@@ -15,6 +15,7 @@ from .executive_command import (
     RiskLevel,
     utc_now,
 )
+from .mission_requirements import MissionRequirements
 
 
 INTENT_CAPABILITIES = {
@@ -75,6 +76,13 @@ class ExecutiveRouter:
             constraints=constraints,
             success_criteria=self._success_criteria(intent_type),
         )
+        mission_requirements = MissionRequirements.from_intent(
+            raw_input=command_text,
+            intent_type=intent_type,
+            requested_outcome=self._requested_outcome(command_text),
+            required_capabilities=intent.required_capabilities,
+            success_criteria=intent.success_criteria,
+        )
         events = (
             self._event("command.received", "Executive command received.", command_id, source=source_value.value),
             self._event(
@@ -96,6 +104,7 @@ class ExecutiveRouter:
             approval_required=approval_required,
             risk_level=risk_level,
             expected_response_type=response_value,
+            mission_requirements=mission_requirements.to_dict(),
             events=events,
         )
 

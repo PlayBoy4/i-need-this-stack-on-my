@@ -1,0 +1,49 @@
+{
+  "approval_status": "UNCHANGED",
+  "baseline_reference": "/Users/landlord/Documents/Codex/2026-06-24/i-need-this-stack-on-my/dashboard/visual-baselines/approved/desktop-diagnostics.png",
+  "captured_at": "2026-07-16T20:25:14Z",
+  "changed_region_summary": {
+    "bounding_box": null,
+    "changed_pixels": 0,
+    "changed_ratio": 0.0
+  },
+  "current_reference": "/Users/landlord/Documents/Codex/2026-06-24/i-need-this-stack-on-my/dashboard/visual-baselines/current/desktop-diagnostics.png",
+  "deterministic_region_masks": [],
+  "diff_result": {
+    "baseline_dimensions": {
+      "height": 1000,
+      "width": 1440
+    },
+    "baseline_hash": "c025bccc2b3c8120e638e0b779848fb9e15c5a6009a6688d99164bf80ba28cb8",
+    "changed_bounding_box": null,
+    "changed_pixels": 0,
+    "changed_ratio": 0.0,
+    "compared_pixels": 1440000,
+    "comparison_method": "exact_rgba_pixel_diff",
+    "current_dimensions": {
+      "height": 1000,
+      "width": 1440
+    },
+    "current_hash": "c025bccc2b3c8120e638e0b779848fb9e15c5a6009a6688d99164bf80ba28cb8",
+    "dimensions_match": true,
+    "previous_baseline_hash": "c025bccc2b3c8120e638e0b779848fb9e15c5a6009a6688d99164bf80ba28cb8",
+    "state": "MATCH"
+  },
+  "layout_issues": [],
+  "name": "desktop-diagnostics",
+  "page_state": "diagnostics",
+  "pixel_dimensions": {
+    "height": 1000,
+    "width": 1440
+  },
+  "qa_mode": {
+    "reduced_motion": false,
+    "zoom": 1.0
+  },
+  "screenshot_hash": "c025bccc2b3c8120e638e0b779848fb9e15c5a6009a6688d99164bf80ba28cb8",
+  "screenshot_path": "/Users/landlord/Documents/Codex/2026-06-24/i-need-this-stack-on-my/dashboard/visual-baselines/current/desktop-diagnostics.png",
+  "viewport": {
+    "height": 1000,
+    "width": 1440
+  }
+}

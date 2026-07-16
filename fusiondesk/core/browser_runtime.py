@@ -30,6 +30,8 @@ CHROME_PATHS = (
     "/Applications/Chromium.app/Contents/MacOS/Chromium",
 )
 LOOPBACK_FIXTURE_PATH = "/browser-control-test.html"
+LOOPBACK_FIXTURE_PATHS = {LOOPBACK_FIXTURE_PATH, "/test/design-fixtures.html"}
+LOOPBACK_READONLY_PATHS = {*LOOPBACK_FIXTURE_PATHS, "/"}
 
 
 def utc_now() -> str:
@@ -317,6 +319,127 @@ class BrowserRuntime:
             "recovery_classification": "restart-required",
         }
 
+    def set_viewport(self, session_id: str, *, mission_id: str, width: int, height: int, mobile: bool = False) -> dict[str, Any]:
+        live = self._resolve_session(session_id, mission_id)
+        if width < 240 or height < 320:
+            raise BrowserRuntimeError("Viewport dimensions are below the supported QA minimum.")
+        live.cdp.command(
+            "Emulation.setDeviceMetricsOverride",
+            {"width": int(width), "height": int(height), "deviceScaleFactor": 1, "mobile": bool(mobile)},
+        )
+        live.public.viewport = {"width": int(width), "height": int(height)}
+        live.public.updated_at = utc_now()
+        return {"width": int(width), "height": int(height), "mobile": bool(mobile), "updated_at": live.public.updated_at}
+
+    def set_reduced_motion(self, session_id: str, *, mission_id: str, enabled: bool = True) -> dict[str, Any]:
+        live = self._resolve_session(session_id, mission_id)
+        features = [{"name": "prefers-reduced-motion", "value": "reduce" if enabled else "no-preference"}]
+        live.cdp.command("Emulation.setEmulatedMedia", {"media": "", "features": features})
+        return {"reduced_motion": bool(enabled), "features": features, "updated_at": utc_now()}
+
+    def set_page_zoom(self, session_id: str, *, mission_id: str, zoom: float) -> dict[str, Any]:
+        if zoom < 1.0 or zoom > 2.0:
+            raise BrowserRuntimeError("Design QA page zoom must be between 100% and 200%.")
+        live = self._resolve_session(session_id, mission_id)
+        original_width = int(live.public.viewport["width"])
+        original_height = int(live.public.viewport["height"])
+        effective_width = max(240, round(original_width / zoom))
+        effective_height = max(320, round(original_height / zoom))
+        live.cdp.command(
+            "Emulation.setDeviceMetricsOverride",
+            {
+                "width": effective_width,
+                "height": effective_height,
+                "deviceScaleFactor": 1,
+                "mobile": False,
+            },
+        )
+        result = live.cdp.evaluate(
+            f"""(() => {{
+              return {{
+                zoom: {float(zoom)!r},
+                text_length: (document.body.innerText || '').trim().length,
+                scroll_width: document.documentElement.scrollWidth,
+                viewport_width: window.innerWidth,
+                viewport_height: window.innerHeight
+              }};
+            }})()"""
+        )
+        return {
+            **dict(result or {}),
+            "source_viewport": {"width": original_width, "height": original_height},
+            "effective_viewport": {"width": effective_width, "height": effective_height},
+        }
+
+    def evaluate_readonly(self, session_id: str, *, mission_id: str, expression: str) -> Any:
+        """Evaluate bounded read-only QA observations in an owned browser session."""
+
+        forbidden = ("fetch(", "XMLHttpRequest", "localStorage", "sessionStorage", "document.cookie", ".click(", ".submit(", ".remove(")
+        if any(token in expression for token in forbidden):
+            raise UnsafeBrowserTarget("Read-only browser evaluation rejected a mutating or storage/network expression.")
+        live = self._resolve_session(session_id, mission_id)
+        return live.cdp.evaluate(expression)
+
+    def measure_zoom(self, session_id: str, *, mission_id: str, zoom: float = 2.0) -> dict[str, Any]:
+        """Temporarily apply bounded page zoom, record layout evidence, then restore it."""
+
+        if zoom < 1.0 or zoom > 2.0:
+            raise BrowserRuntimeError("Accessibility QA zoom must be between 100% and 200%.")
+        live = self._resolve_session(session_id, mission_id)
+        original_width = int(live.public.viewport["width"])
+        original_height = int(live.public.viewport["height"])
+        effective_width = max(240, round(original_width / zoom))
+        effective_height = max(320, round(original_height / zoom))
+        live.cdp.command(
+            "Emulation.setDeviceMetricsOverride",
+            {
+                "width": effective_width,
+                "height": effective_height,
+                "deviceScaleFactor": 1,
+                "mobile": False,
+            },
+        )
+        try:
+            result = live.cdp.evaluate(
+                f"""(() => {{
+                  const root = document.documentElement;
+                  const main = document.querySelector('main,[role="main"]');
+                  const command = document.querySelector('#executiveForm');
+                  const visible = element => {{
+                    if (!element) return false;
+                    const rect = element.getBoundingClientRect();
+                    const style = getComputedStyle(element);
+                    return style.display !== 'none' && style.visibility !== 'hidden' && rect.width > 0 && rect.height > 0;
+                  }};
+                  const commandRect = command ? command.getBoundingClientRect() : null;
+                  return {{
+                    zoom: {float(zoom)!r},
+                    text_length: (document.body.innerText || '').trim().length,
+                    main_visible: visible(main),
+                    command_visible: visible(command),
+                    command_rect: commandRect ? {{x: commandRect.x, y: commandRect.y, width: commandRect.width, height: commandRect.height}} : null,
+                    viewport_width: window.innerWidth,
+                    viewport_height: window.innerHeight,
+                    scroll_width: root.scrollWidth
+                  }};
+                }})()"""
+            )
+            return {
+                **dict(result or {}),
+                "source_viewport": {"width": original_width, "height": original_height},
+                "effective_viewport": {"width": effective_width, "height": effective_height},
+            }
+        finally:
+            live.cdp.command(
+                "Emulation.setDeviceMetricsOverride",
+                {
+                    "width": original_width,
+                    "height": original_height,
+                    "deviceScaleFactor": 1,
+                    "mobile": original_width < 700,
+                },
+            )
+
     def execute(self, action: BrowserAction, *, mission_id: str) -> BrowserActionResult:
         action_type = action.action_type if isinstance(action.action_type, BrowserActionType) else BrowserActionType(str(action.action_type))
         events: list[dict[str, Any]] = []
@@ -355,7 +478,19 @@ class BrowserRuntime:
                     raise BrowserRuntimeError(f"Browser navigation failed: {navigation['errorText']}")
                 if navigation.get("isDownload"):
                     raise UnsafeBrowserTarget("Browser navigation attempted a download.")
-                live.cdp.wait_event("Page.loadEventFired", action.timeout_seconds)
+                try:
+                    live.cdp.wait_event("Page.loadEventFired", action.timeout_seconds)
+                except BrowserNavigationTimeout:
+                    ready_state = str(live.cdp.evaluate("document.readyState") or "")
+                    if ready_state not in {"interactive", "complete"}:
+                        raise
+                    events.append(
+                        self._event(
+                            "browser.navigation.ready_state_confirmed",
+                            "Load event was not observed, but rendered document readiness was confirmed.",
+                            ready_state=ready_state,
+                        )
+                    )
                 after = self.observe(live)
                 self._validate_url(after.url, allow_loopback=allow_loopback)
                 evidence.update({"requested_url": requested, "final_url": after.url, "load_success": True, "redirected": requested != after.url})
@@ -469,13 +604,24 @@ class BrowserRuntime:
         try:
             port_file = Path(profile.name) / "DevToolsActivePort"
             deadline = time.monotonic() + timeout
-            while time.monotonic() < deadline and not port_file.exists():
+            port_lines: list[str] = []
+            while time.monotonic() < deadline:
                 if process.poll() is not None:
                     raise MissingBrowserRuntime("Chrome exited before creating its DevTools endpoint.")
+                if port_file.exists():
+                    try:
+                        port_lines = port_file.read_text(encoding="utf-8").splitlines()
+                    except OSError:
+                        port_lines = []
+                    if port_lines and port_lines[0].strip():
+                        break
                 time.sleep(0.05)
-            if not port_file.exists():
+            if not port_lines:
                 raise BrowserNavigationTimeout("Chrome DevTools endpoint did not start in time.")
-            port = int(port_file.read_text(encoding="utf-8").splitlines()[0])
+            try:
+                port = int(port_lines[0])
+            except (TypeError, ValueError) as exc:
+                raise MissingBrowserRuntime("Chrome DevTools endpoint returned an invalid port record.") from exc
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list", timeout=timeout) as response:
                 targets = json.loads(response.read().decode("utf-8"))
             target = next((item for item in targets if item.get("type") == "page"), None)
@@ -633,7 +779,8 @@ class BrowserRuntime:
         for address in addresses:
             ip = ipaddress.ip_address(address)
             if ip.is_private or ip.is_loopback or ip.is_link_local or ip.is_multicast or ip.is_reserved:
-                if not (allow_loopback and ip.is_loopback and parsed.path == LOOPBACK_FIXTURE_PATH):
+                normalized_path = parsed.path or "/"
+                if not (allow_loopback and ip.is_loopback and normalized_path in LOOPBACK_READONLY_PATHS):
                     raise UnsafeBrowserTarget("Private-network browser targets are blocked.")
 
     def _approval_reason(self, action: BrowserAction, session: BrowserSession) -> str:
@@ -644,7 +791,7 @@ class BrowserRuntime:
             if self._looks_secret(action.target):
                 raise UnsafeBrowserTarget("Password and secret entry are prohibited in this phase.")
             current = urlparse(session.current_url)
-            local_fixture = current.hostname in {"127.0.0.1", "localhost"} and current.path == LOOPBACK_FIXTURE_PATH
+            local_fixture = current.hostname in {"127.0.0.1", "localhost"} and current.path in LOOPBACK_FIXTURE_PATHS
             if not local_fixture and not (isinstance(action.target, Mapping) and action.target.get("approval_granted")):
                 return "Typing into an external form requires explicit human approval."
         if action_type is BrowserActionType.CLICK:
@@ -685,6 +832,7 @@ _OBSERVE_SCRIPT = r"""
   };
   const nodes = [...document.querySelectorAll('button,a[href],input,textarea,select,[role],[tabindex]')];
   const interactables = nodes.map((e, i) => {
+    const r = e.getBoundingClientRect();
     const token = e.getAttribute('data-fusiondesk-target') || `fd-${i}`;
     e.setAttribute('data-fusiondesk-target', token);
     const lab = label(e);
@@ -693,6 +841,7 @@ _OBSERVE_SCRIPT = r"""
       name: e.getAttribute('aria-label') || lab || (e.innerText || '').trim() || e.getAttribute('name') || '',
       label: lab, text: (e.innerText || '').trim(), type: e.getAttribute('type') || '',
       selector: `[data-fusiondesk-target="${token}"]`, visible: visible(e),
+      rect: {x:r.x, y:r.y, width:r.width, height:r.height},
       disabled: !!e.disabled || e.getAttribute('aria-disabled') === 'true',
       editable: ['INPUT','TEXTAREA','SELECT'].includes(e.tagName) && !e.readOnly && !e.disabled
     };

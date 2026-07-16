@@ -1,0 +1,253 @@
+{
+  "version": 1,
+  "colors": {
+    "bg_base": "#020712",
+    "bg_field": "#06152a",
+    "bg_depth": "#03111f",
+    "ink_primary": "#eef8ff",
+    "ink_muted": "#83a9c8",
+    "cyan_core": "#73efff",
+    "blue_signal": "#179bff",
+    "blue_secondary": "#42f5ff",
+    "green_verified": "#3cffb0",
+    "amber_waiting": "#ffd166",
+    "red_failure": "#ff5470",
+    "focus_ring": "#73efff"
+  },
+  "semantic_states": {
+    "idle": {
+      "color": "{colors.ink_muted}",
+      "label_required": true
+    },
+    "active": {
+      "color": "{colors.cyan_core}",
+      "label_required": true
+    },
+    "verified": {
+      "color": "{colors.green_verified}",
+      "label_required": true
+    },
+    "waiting": {
+      "color": "{colors.amber_waiting}",
+      "label_required": true
+    },
+    "failure": {
+      "color": "{colors.red_failure}",
+      "label_required": true
+    },
+    "disconnected": {
+      "color": "{colors.amber_waiting}",
+      "label_required": true
+    }
+  },
+  "surfaces": {
+    "page": "#020712",
+    "shell": "rgba(5, 18, 35, 0.90)",
+    "panel": "rgba(5, 18, 35, 0.72)",
+    "panel_raised": "rgba(8, 31, 58, 0.84)",
+    "evidence": "rgba(0, 8, 18, 0.62)",
+    "control": "rgba(1, 8, 18, 0.78)"
+  },
+  "text": {
+    "primary": "{colors.ink_primary}",
+    "secondary": "{colors.ink_muted}",
+    "on_accent": "#00111f"
+  },
+  "spacing": {
+    "xs": "4px",
+    "sm": "8px",
+    "md": "12px",
+    "lg": "18px",
+    "xl": "22px",
+    "xxl": "28px"
+  },
+  "radii": {
+    "control": "8px",
+    "panel": "8px",
+    "status": "8px",
+    "round": "999px"
+  },
+  "borders": {
+    "hairline": "1px solid rgba(91, 207, 255, 0.24)",
+    "active": "1px solid rgba(115, 239, 255, 0.72)",
+    "warning": "1px solid rgba(255, 209, 102, 0.46)",
+    "failure": "1px solid rgba(255, 84, 112, 0.46)"
+  },
+  "elevation": {
+    "panel": "0 24px 90px rgba(0, 179, 255, 0.22)",
+    "sidebar": "12px 0 60px rgba(0, 0, 0, 0.28)"
+  },
+  "glow": {
+    "none": "none",
+    "ambient": "0 0 22px rgba(66, 245, 255, 0.12)",
+    "active": "0 0 22px rgba(66, 245, 255, 0.42)",
+    "verified": "0 0 18px rgba(60, 255, 176, 0.65)",
+    "warning": "0 0 24px rgba(255, 209, 102, 0.26)",
+    "failure": "0 0 24px rgba(255, 84, 112, 0.28)"
+  },
+  "layout": {
+    "sidebar_width": "282px",
+    "presence_width": "340px",
+    "mini_panel_width": "320px",
+    "main_padding": "28px",
+    "panel_gap": "18px",
+    "command_min_height": "98px",
+    "proof_max_height": "320px"
+  },
+  "typography": {
+    "family_ui": "Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, Segoe UI, sans-serif",
+    "size_xs": "10px",
+    "size_sm": "12px",
+    "size_body": "16px",
+    "size_h2": "18px",
+    "size_metric": "24px",
+    "size_h1": "clamp(34px, 5vw, 62px)",
+    "line_tight": "1.2",
+    "line_body": "1.5",
+    "line_small": "1.35"
+  },
+  "motion": {
+    "fast": "160ms",
+    "normal": "180ms",
+    "presence": "1800ms",
+    "slow": "12000ms",
+    "ease": "ease",
+    "ease_in_out": "ease-in-out"
+  },
+  "reduced_motion": {
+    "duration": "0.01ms",
+    "iteration_count": "1",
+    "scroll_behavior": "auto"
+  },
+  "breakpoints": {
+    "mobile_max": "699px",
+    "tablet_min": "700px",
+    "tablet_max": "1023px",
+    "desktop_min": "1024px",
+    "wide_min": "1440px"
+  },
+  "touch": {
+    "minimum_target": "44px"
+  },
+  "focus": {
+    "outline": "2px solid {colors.focus_ring}",
+    "offset": "2px",
+    "shadow": "0 0 0 4px rgba(66, 245, 255, 0.18)"
+  },
+  "contrast_pairs": [
+    {
+      "foreground": "colors.ink_primary",
+      "background": "colors.bg_base",
+      "minimum": 7.0
+    },
+    {
+      "foreground": "colors.ink_muted",
+      "background": "colors.bg_base",
+      "minimum": 4.5
+    },
+    {
+      "foreground": "text.on_accent",
+      "background": "colors.cyan_core",
+      "minimum": 4.5
+    },
+    {
+      "foreground": "colors.green_verified",
+      "background": "colors.bg_base",
+      "minimum": 4.5
+    },
+    {
+      "foreground": "colors.amber_waiting",
+      "background": "colors.bg_base",
+      "minimum": 4.5
+    },
+    {
+      "foreground": "colors.red_failure",
+      "background": "colors.bg_base",
+      "minimum": 4.5
+    }
+  ],
+  "raw_value_exemptions": [],
+  "colors_alpha": {
+    "rgba_91_207_255_0_24": "rgba(91, 207, 255, 0.24)",
+    "rgba_23_155_255_0_34": "rgba(23, 155, 255, 0.34)",
+    "rgba_66_245_255_0_22": "rgba(66, 245, 255, 0.22)",
+    "rgba_66_245_255_0_09": "rgba(66, 245, 255, 0.09)",
+    "rgba_66_245_255_0_08": "rgba(66, 245, 255, 0.08)",
+    "000": "#000",
+    "rgba_116_239_255_0_18": "rgba(116, 239, 255, 0.18)",
+    "rgba_11_42_78_0_86": "rgba(11, 42, 78, 0.86)",
+    "rgba_66_245_255_0_05": "rgba(66, 245, 255, 0.05)",
+    "rgba_115_239_255_0_72": "rgba(115, 239, 255, 0.72)",
+    "rgba_115_239_255_0_8": "rgba(115, 239, 255, 0.8)",
+    "rgba_66_245_255_0_38": "rgba(66, 245, 255, 0.38)",
+    "rgba_255_255_255_0_45": "rgba(255, 255, 255, 0.45)",
+    "rgba_5_18_35_0_9": "rgba(5, 18, 35, 0.9)",
+    "rgba_3_12_26_0_72": "rgba(3, 12, 26, 0.72)",
+    "rgba_0_0_0_0_28": "rgba(0, 0, 0, 0.28)",
+    "rgba_66_245_255_0_48": "rgba(66, 245, 255, 0.48)",
+    "bfeeff": "#bfeeff",
+    "rgba_23_155_255_0_24": "rgba(23, 155, 255, 0.24)",
+    "rgba_66_245_255_0_34": "rgba(66, 245, 255, 0.34)",
+    "fff": "#fff",
+    "rgba_23_155_255_0_12": "rgba(23, 155, 255, 0.12)",
+    "rgba_2_9_18_0_64": "rgba(2, 9, 18, 0.64)",
+    "64748b": "#64748b",
+    "rgba_60_255_176_0_12": "rgba(60, 255, 176, 0.12)",
+    "rgba_60_255_176_0_65": "rgba(60, 255, 176, 0.65)",
+    "rgba_255_209_102_0_12": "rgba(255, 209, 102, 0.12)",
+    "rgba_255_209_102_0_55": "rgba(255, 209, 102, 0.55)",
+    "rgba_255_209_102_0_46": "rgba(255, 209, 102, 0.46)",
+    "rgba_255_209_102_0_14": "rgba(255, 209, 102, 0.14)",
+    "rgba_255_84_112_0_08": "rgba(255, 84, 112, 0.08)",
+    "rgba_66_245_255_0_26": "rgba(66, 245, 255, 0.26)",
+    "dffcff": "#dffcff",
+    "rgba_115_239_255_0_34": "rgba(115, 239, 255, 0.34)",
+    "rgba_23_155_255_0_1": "rgba(23, 155, 255, 0.1)",
+    "rgba_115_239_255_0_42": "rgba(115, 239, 255, 0.42)",
+    "rgba_115_239_255_0_24": "rgba(115, 239, 255, 0.24)",
+    "rgba_115_239_255_0_22": "rgba(115, 239, 255, 0.22)",
+    "rgba_115_239_255_0_16": "rgba(115, 239, 255, 0.16)",
+    "rgba_115_239_255_0_18": "rgba(115, 239, 255, 0.18)",
+    "d9fbff": "#d9fbff",
+    "rgba_0_7_16_0_82": "rgba(0, 7, 16, 0.82)",
+    "rgba_115_239_255_0_2": "rgba(115, 239, 255, 0.2)",
+    "rgba_255_209_102_0_42": "rgba(255, 209, 102, 0.42)",
+    "rgba_255_84_112_0_46": "rgba(255, 84, 112, 0.46)",
+    "rgba_115_239_255_0_28": "rgba(115, 239, 255, 0.28)",
+    "rgba_66_245_255_0_12": "rgba(66, 245, 255, 0.12)",
+    "rgba_66_245_255_0_2": "rgba(66, 245, 255, 0.2)",
+    "rgba_255_209_102_0_72": "rgba(255, 209, 102, 0.72)",
+    "rgba_255_209_102_0_18": "rgba(255, 209, 102, 0.18)",
+    "rgba_255_209_102_0_26": "rgba(255, 209, 102, 0.26)",
+    "rgba_255_84_112_0_82": "rgba(255, 84, 112, 0.82)",
+    "rgba_255_84_112_0_2": "rgba(255, 84, 112, 0.2)",
+    "rgba_255_84_112_0_28": "rgba(255, 84, 112, 0.28)",
+    "rgba_0_8_18_0_52": "rgba(0, 8, 18, 0.52)",
+    "rgba_3_13_26_0_84": "rgba(3, 13, 26, 0.84)",
+    "rgba_66_245_255_0_04": "rgba(66, 245, 255, 0.04)",
+    "0a1f38": "#0a1f38",
+    "rgba_255_255_255_0_28": "rgba(255, 255, 255, 0.28)",
+    "c6f7ff": "#c6f7ff",
+    "rgba_2_15_30_0_76": "rgba(2, 15, 30, 0.76)",
+    "rgba_2_9_18_0_78": "rgba(2, 9, 18, 0.78)",
+    "rgba_66_245_255_0_1": "rgba(66, 245, 255, 0.1)",
+    "rgba_60_255_176_0_86": "rgba(60, 255, 176, 0.86)",
+    "rgba_60_255_176_0_42": "rgba(60, 255, 176, 0.42)",
+    "rgba_0_8_18_0_58": "rgba(0, 8, 18, 0.58)",
+    "rgba_115_239_255_0_12": "rgba(115, 239, 255, 0.12)",
+    "rgba_0_7_16_0_78": "rgba(0, 7, 16, 0.78)",
+    "bdf8ff": "#bdf8ff",
+    "rgba_255_209_102_0_32": "rgba(255, 209, 102, 0.32)",
+    "rgba_255_209_102_0_06": "rgba(255, 209, 102, 0.06)",
+    "02140d": "#02140d",
+    "1d1300": "#1d1300",
+    "rgba_0_8_18_0_86": "rgba(0, 8, 18, 0.86)",
+    "rgba_60_255_176_0_16": "rgba(60, 255, 176, 0.16)",
+    "rgba_66_245_255_0_16": "rgba(66, 245, 255, 0.16)",
+    "rgba_60_255_176_0_35": "rgba(60, 255, 176, 0.35)",
+    "cffaff": "#cffaff",
+    "rgba_2_15_30_0_7": "rgba(2, 15, 30, 0.7)",
+    "rgba_0_7_16_0_88": "rgba(0, 7, 16, 0.88)",
+    "rgba_2_9_18_0_96": "rgba(2, 9, 18, 0.96)"
+  }
+}

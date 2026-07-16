@@ -4,6 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>FusionDesk Command Center</title>
+    <link rel="stylesheet" href="/design-tokens.css" />
     <link rel="stylesheet" href="/styles.css" />
   </head>
   <body>
@@ -44,11 +45,13 @@
             <h1>FusionDesk Command Center</h1>
           </div>
           <div class="actions">
-            <button id="refreshBtn" class="icon-btn" title="Refresh status">↻</button>
-            <button id="startBtn" class="primary">Start Model</button>
+            <button id="refreshBtn" class="icon-btn" type="button" title="Refresh status" aria-label="Refresh status">↻</button>
+            <button id="startBtn" class="primary" type="button">Start Model</button>
           </div>
         </header>
-        <div id="bugreadyAlert" class="bugready-alert hidden"></div>
+        <div id="bugreadyAlert" class="bugready-alert hidden" role="alert" aria-live="assertive" aria-atomic="true"></div>
+        <div id="missionAnnouncement" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
+        <div id="urgentAnnouncement" class="sr-only" role="alert" aria-live="assertive" aria-atomic="true"></div>
 
         <section id="executive" class="view active">
           <header class="executive-status-header" aria-label="Fusion Executive state">
@@ -71,11 +74,10 @@
                 <p class="eyebrow">Primary Executive Workspace</p>
                 <h2>Command FusionDesk</h2>
                 <p class="muted">Every command submitted here enters the Executive Command Center, Mission Runtime, RuntimeDispatcher, Judge, and Flint memory path.</p>
-              <form id="executiveForm" class="seat-form">
-                <label>
-                    <span>Natural-language command</span>
-                    <textarea id="executiveGoal" rows="3" placeholder="Example: Inspect FusionDesk and generate one engineering ticket"></textarea>
-                </label>
+              <form id="executiveForm" class="seat-form" aria-describedby="executiveCommandHelp">
+                <label for="executiveGoal">Natural-language command</label>
+                <textarea id="executiveGoal" name="command" rows="3" placeholder="Example: Inspect FusionDesk and generate one engineering ticket"></textarea>
+                <span id="executiveCommandHelp" class="sr-only">Commands enter the Executive Router, Planner, Mission Runtime, verification, and Flint memory path.</span>
                   <button class="primary" type="submit">Run Through Executive Kernel</button>
               </form>
               </article>
@@ -118,7 +120,7 @@
               </div>
             </section>
             <aside class="presence-column">
-              <article class="panel presence-panel">
+              <article class="panel presence-panel" role="complementary" aria-label="Fusion Presence">
                 <p class="eyebrow">Fusion Presence</p>
                 <h2 id="presenceStateLabel">Idle</h2>
                 <div id="presenceCore" class="presence-core idle" aria-hidden="true"></div>
@@ -138,50 +140,6 @@
                 <div id="executiveCommands" class="mission-list"></div>
               </article>
             </aside>
-          </div>
-        </section>
-
-        <section id="chat" class="view hidden">
-          <div class="chat-layout">
-            <div class="chat-panel">
-              <div id="messages" class="messages">
-                <div class="message assistant">
-                  <div class="avatar">CL</div>
-                  <div class="message-body">
-                    <div class="bubble">
-                      <strong>FusionDesk Console</strong>
-                      <p>FusionDesk commands use OpenRouter execution. Plain local chat needs the optional MLX/Qwen server.</p>
-                    </div>
-                  </div>
-                </div>
-              </div>
-              <form id="chatForm" class="composer">
-                <textarea id="prompt" rows="1" placeholder="Ask your local model anything..."></textarea>
-                <button id="micBtn" class="tool-btn" type="button" title="Speak command">Mic</button>
-                <button class="send" type="submit">Send</button>
-              </form>
-            </div>
-            <div class="mini">
-              <h2>Session</h2>
-              <div class="metric"><span>Model</span><strong id="modelName">-</strong></div>
-              <div class="metric"><span>Claude Code</span><strong id="claudeVersion">-</strong></div>
-              <div class="metric"><span>Phone URL</span><strong id="lanUrl">-</strong></div>
-              <div class="metric"><span>Session</span><strong id="sessionStatus">Checking</strong></div>
-              <div class="metric"><span>Telegram</span><strong id="telegramStatus">Checking</strong></div>
-              <div class="metric"><span>Memory Recap</span><strong id="memoryRecap">Loading</strong></div>
-              <div class="route-status">
-                <div><span>FusionDesk</span><strong id="routerStatus">Checking</strong></div>
-                <div><span>Seat Engine</span><strong id="seatEngineStatus">Idle</strong></div>
-                <div><span>Local Qwen</span><strong id="localModelStatus">Checking</strong></div>
-              </div>
-              <div class="voice-controls">
-                <button id="copyChatBtn" class="wide">Copy Chat</button>
-                <button id="voiceReplyBtn" class="wide" aria-pressed="false">Voice Replies Off</button>
-                <button id="stopVoiceBtn" class="wide">Stop Voice</button>
-              </div>
-              <p id="voiceStatus" class="muted voice-status">Voice idle.</p>
-              <button id="openClaudeBtn" class="wide">Open Claude Local</button>
-            </div>
           </div>
         </section>
 
@@ -487,7 +445,7 @@ TELEGRAM_ALLOWED_CHAT_ID=your_chat_id</code>
         </section>
       </main>
     </div>
-    <div id="toast" class="toast"></div>
+    <div id="toast" class="toast" role="status" aria-live="polite" aria-atomic="true"></div>
     <script src="/app.js"></script>
   </body>
 </html>

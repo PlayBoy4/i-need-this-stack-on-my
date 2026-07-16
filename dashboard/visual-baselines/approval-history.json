@@ -1,0 +1,128 @@
+[
+  {
+    "approved_at": "2026-07-16T19:45:39Z",
+    "approved_hash": "beaad39a392309b5dc039ac4982267015ef6184dab7654e63968c9d916a4bb54",
+    "change": {
+      "changed_bounding_box": {"height": 639, "width": 1306, "x": 67, "y": 326},
+      "changed_pixels": 384724,
+      "changed_ratio": 0.26716944444444446,
+      "state": "LARGE_CHANGE"
+    },
+    "name": "desktop-idle",
+    "previous_baseline_hash": "fc38aec4478849fbe4f721f916f2814daa42c2312854136e0c882d49719ea656",
+    "qa_mode": {"reduced_motion": false, "zoom": 1.0},
+    "reason": "Stable blocker-remediation capture replaced a stale clipped baseline; no product redesign."
+  },
+  {
+    "approved_at": "2026-07-16T19:45:43Z",
+    "approved_hash": "bb4d072757e2e8540da37110119a5e38efe7b10e74b0ee0426e578933a4bf177",
+    "change": {
+      "changed_bounding_box": {"height": 639, "width": 1306, "x": 67, "y": 326},
+      "changed_pixels": 385190,
+      "changed_ratio": 0.2674930555555556,
+      "state": "LARGE_CHANGE"
+    },
+    "name": "desktop-active-mission",
+    "previous_baseline_hash": "08aa158258307ca4ddfaa9b1c36adb327b80de1b4ed7a0660944edcda8fc8841",
+    "qa_mode": {"reduced_motion": false, "zoom": 1.0},
+    "reason": "Stable blocker-remediation capture replaced a stale clipped baseline; no product redesign."
+  },
+  {
+    "approved_at": "2026-07-16T19:45:47Z",
+    "approved_hash": "e8945d6beec75ee95744a8b83d7ba5a2dbd2641cf798f30de8ff489aedecfb6a",
+    "change": {
+      "changed_bounding_box": {"height": 672, "width": 1306, "x": 67, "y": 326},
+      "changed_pixels": 404567,
+      "changed_ratio": 0.28094930555555553,
+      "state": "LARGE_CHANGE"
+    },
+    "name": "desktop-blocker",
+    "previous_baseline_hash": "aa5388bc83a413a093a429da39ac3fa5717eb72810d66947620cfdaab6c2cb19",
+    "qa_mode": {"reduced_motion": false, "zoom": 1.0},
+    "reason": "Stable blocker-remediation capture replaced a stale clipped baseline; no product redesign."
+  },
+  {
+    "approved_at": "2026-07-16T19:45:51Z",
+    "approved_hash": "d690e34ab9733f1b35d4bf341d662a38aa43cf624fec8ddfd773e50d7e5fd3ca",
+    "change": {
+      "changed_bounding_box": {"height": 639, "width": 1306, "x": 67, "y": 326},
+      "changed_pixels": 385017,
+      "changed_ratio": 0.2673729166666667,
+      "state": "LARGE_CHANGE"
+    },
+    "name": "desktop-completed-result",
+    "previous_baseline_hash": "d8e7c6e58e7f44be6f5914adf5cfce14600968f1b9e63a588e65de5064539c85",
+    "qa_mode": {"reduced_motion": false, "zoom": 1.0},
+    "reason": "Stable blocker-remediation capture replaced a stale clipped baseline; no product redesign."
+  },
+  {
+    "approved_at": "2026-07-16T19:45:55Z",
+    "approved_hash": "c025bccc2b3c8120e638e0b779848fb9e15c5a6009a6688d99164bf80ba28cb8",
+    "change": {
+      "changed_bounding_box": {"height": 1000, "width": 1440, "x": 0, "y": 0},
+      "changed_pixels": 435761,
+      "changed_ratio": 0.30261180555555556,
+      "state": "LARGE_CHANGE"
+    },
+    "name": "desktop-diagnostics",
+    "previous_baseline_hash": "215067c46ac0323a1bf136217acfff79243964ad28afad409d12f7ec14d8d051",
+    "qa_mode": {"reduced_motion": false, "zoom": 1.0},
+    "reason": "Stable blocker-remediation capture replaced a stale clipped baseline; no product redesign."
+  },
+  {
+    "approved_at": "2026-07-16T19:45:58Z",
+    "approved_hash": "c7fd9a2caecb2d8c53e7d08289d8f548d610fdfb2251e83172e5647b2569b8cd",
+    "change": {
+      "changed_bounding_box": {"height": 844, "width": 390, "x": 0, "y": 0},
+      "changed_pixels": 148343,
+      "changed_ratio": 0.4506714060031596,
+      "state": "LARGE_CHANGE"
+    },
+    "name": "mobile-idle",
+    "previous_baseline_hash": "1d9c3587f76ecbb4cd4bc5e94db270efc954b2edad96f8fa5202560710250259",
+    "qa_mode": {"reduced_motion": false, "zoom": 1.0},
+    "reason": "Stable blocker-remediation capture replaced a stale clipped baseline; no product redesign."
+  },
+  {
+    "approved_at": "2026-07-16T19:46:00Z",
+    "approved_hash": "0d3217c88dc02cd3af680c868e84cc584dee7743c7acfe5467e4bcb2c8c920e4",
+    "change": {
+      "changed_bounding_box": {"height": 844, "width": 390, "x": 0, "y": 0},
+      "changed_pixels": 148096,
+      "changed_ratio": 0.44992101105845184,
+      "state": "LARGE_CHANGE"
+    },
+    "name": "mobile-active-mission",
+    "previous_baseline_hash": "416e25e07c37fc360c6cc8f3381d84db00ae8abdd007e7708a956eee4de95639",
+    "qa_mode": {"reduced_motion": false, "zoom": 1.0},
+    "reason": "Stable blocker-remediation capture replaced a stale clipped baseline; no product redesign."
+  },
+  {
+    "approved_at": "2026-07-16T19:46:03Z",
+    "approved_hash": "674be98eca80e3bae2844058d0734787e494f118732f90be270a585e4cc04417",
+    "change": {
+      "changed_bounding_box": {"height": 844, "width": 390, "x": 0, "y": 0},
+      "changed_pixels": 148273,
+      "changed_ratio": 0.4504587434682221,
+      "state": "LARGE_CHANGE"
+    },
+    "name": "mobile-failed-result",
+    "previous_baseline_hash": "1b475039f98721007f0536a2def185896ab38a2e308d279a69ce7f36480c11e5",
+    "qa_mode": {"reduced_motion": false, "zoom": 1.0},
+    "reason": "Stable blocker-remediation capture replaced a stale clipped baseline; no product redesign."
+  },
+  {
+    "approved_at": "2026-07-16T19:55:00Z",
+    "approved_hash": "fb70027d981e7a18df2f10bf7568f8327922ab4904c8f2015b84ccee885541f8",
+    "change": {
+      "baseline_dimensions": {"height": 1000, "width": 1440},
+      "changed_ratio": 1.0,
+      "current_dimensions": {"height": 500, "width": 720},
+      "state": "DIMENSION_MISMATCH"
+    },
+    "name": "desktop-zoom-200",
+    "previous_baseline_hash": "65b219d9593f521a96ce897e523ed7730b33ed364591f877340d841fe581f005",
+    "qa_mode": {"reduced_motion": false, "zoom": 2.0},
+    "reason": "Corrected 200% evidence from CSS zoom mutation to effective viewport reflow; no product redesign."
+  }
+]

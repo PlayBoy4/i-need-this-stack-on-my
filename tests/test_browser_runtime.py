@@ -186,6 +186,8 @@ def test_unsafe_scheme_and_private_network_are_blocked():
 
 
 def test_approved_loopback_is_restricted_to_fixture_path():
+    BrowserRuntime._validate_url("http://127.0.0.1:4899", allow_loopback=True)
+    BrowserRuntime._validate_url("http://127.0.0.1:4899/", allow_loopback=True)
     BrowserRuntime._validate_url("http://127.0.0.1:4899/browser-control-test.html", allow_loopback=True)
     with pytest.raises(UnsafeBrowserTarget):
         BrowserRuntime._validate_url("http://127.0.0.1:4899/api/system/health", allow_loopback=True)

@@ -1,0 +1,2393 @@
+{
+  "accessibility": [
+    {
+      "audited_at": "2026-07-16T20:24:52Z",
+      "checks": [
+        {
+          "check_id": "landmarks",
+          "evidence": {
+            "ax_roles": [
+              "InlineTextBox",
+              "LabelText",
+              "RootWebArea",
+              "StaticText",
+              "alert",
+              "article",
+              "button",
+              "complementary",
+              "form",
+              "generic",
+              "heading",
+              "main",
+              "navigation",
+              "none",
+              "paragraph",
+              "sectionheader",
+              "status",
+              "strong",
+              "textbox"
+            ],
+            "main_count": 1
+          },
+          "message": "Rendered page exposes a main landmark.",
+          "state": "PASSED"
+        },
+        {
+          "check_id": "single_command_input",
+          "evidence": {
+            "count": 1
+          },
+          "message": "Rendered page exposes one Executive command form.",
+          "state": "PASSED"
+        },
+        {
+          "check_id": "touch_targets",
+          "evidence": {
+            "undersized": []
+          },
+          "message": "Rendered interactive targets meet 44px minimum dimensions.",
+          "state": "PASSED"
+        },
+        {
+          "check_id": "horizontal_overflow",
+          "evidence": {
+            "scroll_width": 1440,
+            "viewport": {
+              "height": 1000,
+              "width": 1440
+            }
+          },
+          "message": "Rendered page has no horizontal document overflow.",
+          "state": "PASSED"
+        },
+        {
+          "check_id": "high_zoom",
+          "evidence": {
+            "command_rect": {
+              "height": 188,
+              "width": 622,
+              "x": 49,
+              "y": 898.828125
+            },
+            "command_visible": true,
+            "effective_viewport": {
+              "height": 500,
+              "width": 720
+            },
+            "main_visible": true,
+            "scroll_width": 720,
+            "source_viewport": {
+              "height": 1000,
+              "width": 1440
+            },
+            "text_length": 1318,
+            "viewport_height": 500,
+            "viewport_width": 720,
+            "zoom": 2
+          },
+          "message": "Primary content remains present at 200% zoom.",
+          "state": "PASSED"
+        },
+        {
+          "check_id": "control_labels",
+          "evidence": {
+            "unlabeled": []
+          },
+          "message": "Interactive form controls have labels.",
+          "state": "PASSED"
+        },
+        {
+          "check_id": "keyboard_focusability",
+          "evidence": {
+            "unfocusable": []
+          },
+          "message": "Controls remain keyboard focusable.",
+          "state": "PASSED"
+        },
+        {
+          "check_id": "visible_focus",
+          "evidence": {
+            "focus_rule_present": true
+          },
+          "message": "CSS defines a visible focus treatment.",
+          "state": "PASSED"
+        },
+        {
+          "check_id": "heading_hierarchy",
+          "evidence": {
+            "headings": [
+              1,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2
+            ]
+          },
+          "message": "Heading levels do not skip hierarchy.",
+          "state": "PASSED"
+        },
+        {
+          "check_id": "image_alt",
+          "evidence": {
+            "missing_alt_count": 0
+          },
+          "message": "Images include alt attributes.",
+          "state": "PASSED"
+        },
+        {
+          "check_id": "status_text",
+          "evidence": {
+            "status_roles": [
+              "alert",
+              "status",
+              "alert",
+              "status"
+            ]
+          },
+          "message": "Status and failure content has announcement semantics.",
+          "state": "PASSED"
+        },
+        {
+          "check_id": "approval_failure_announcement",
+          "evidence": {
+            "roles": [
+              "alert",
+              "status",
+              "alert",
+              "status"
+            ]
+          },
+          "message": "Approval or failure states have alert semantics.",
+          "state": "PASSED"
+        },
+        {
+          "check_id": "reduced_motion",
+          "evidence": {
+            "media_rule": true
+          },
+          "message": "Reduced-motion CSS disables nonessential motion.",
+          "state": "PASSED"
+        },
+        {
+          "check_id": "contrast",
+          "evidence": {
+            "pairs": [
+              {
+                "background": "colors.bg_base",
+                "foreground": "colors.ink_primary",
+                "minimum": 7.0,
+                "passed": true,
+                "ratio": 18.72540397196172
+              },
+              {
+                "background": "colors.bg_base",
+                "foreground": "colors.ink_muted",
+                "minimum": 4.5,
+                "passed": true,
+                "ratio": 8.134983992909651
+              },
+              {
+                "background": "colors.cyan_core",
+                "foreground": "text.on_accent",
+                "minimum": 4.5,
+                "passed": true,
+                "ratio": 14.109143190553496
+              },
+              {
+                "background": "colors.bg_base",
+                "foreground": "colors.green_verified",
+                "minimum": 4.5,
+                "passed": true,
+                "ratio": 15.477524482390313
+              },
+              {
+                "background": "colors.bg_base",
+                "foreground": "colors.amber_waiting",
+                "minimum": 4.5,
+                "passed": true,
+                "ratio": 13.98094083325575
+              },
+              {
+                "background": "colors.bg_base",
+                "foreground": "colors.red_failure",
+                "minimum": 4.5,
+                "passed": true,
+                "ratio": 6.48368327256579
+              }
+            ]
+          },
+          "message": "Token contrast pairs meet declared minimums.",
+          "state": "PASSED"
+        }
+      ],
+      "events": [
+        {
+          "at": "2026-07-16T20:24:49Z",
+          "message": "Rendered accessibility audit started.",
+          "stage": "design.accessibility.started",
+          "type": "design.accessibility.started",
+          "viewport": {
+            "height": 1000,
+            "width": 1440
+          }
+        },
+        {
+          "at": "2026-07-16T20:24:52Z",
+          "message": "Accessibility audit completed with PASSED.",
+          "stage": "design.accessibility.completed",
+          "state": "PASSED",
+          "type": "design.accessibility.completed"
+        }
+      ],
+      "state": "PASSED",
+      "summary": {
+        "FAILED": 0,
+        "NOT_TESTED": 0,
+        "PASSED": 14,
+        "WARNING": 0
+      }
+    },
+    {
+      "audited_at": "2026-07-16T20:24:53Z",
+      "checks": [
+        {
+          "check_id": "landmarks",
+          "evidence": {
+            "ax_roles": [
+              "InlineTextBox",
+              "LabelText",
+              "RootWebArea",
+              "StaticText",
+              "alert",
+              "article",
+              "button",
+              "complementary",
+              "form",
+              "generic",
+              "heading",
+              "main",
+              "navigation",
+              "none",
+              "paragraph",
+              "sectionheader",
+              "status",
+              "strong",
+              "textbox"
+            ],
+            "main_count": 1
+          },
+          "message": "Rendered page exposes a main landmark.",
+          "state": "PASSED"
+        },
+        {
+          "check_id": "single_command_input",
+          "evidence": {
+            "count": 1
+          },
+          "message": "Rendered page exposes one Executive command form.",
+          "state": "PASSED"
+        },
+        {
+          "check_id": "touch_targets",
+          "evidence": {
+            "undersized": []
+          },
+          "message": "Rendered interactive targets meet 44px minimum dimensions.",
+          "state": "PASSED"
+        },
+        {
+          "check_id": "horizontal_overflow",
+          "evidence": {
+            "scroll_width": 390,
+            "viewport": {
+              "height": 844,
+              "width": 390
+            }
+          },
+          "message": "Rendered page has no horizontal document overflow.",
+          "state": "PASSED"
+        },
+        {
+          "check_id": "high_zoom",
+          "evidence": {
+            "command_rect": {
+              "height": 220,
+              "width": 162,
+              "x": 39,
+              "y": 1227.6875
+            },
+            "command_visible": true,
+            "effective_viewport": {
+              "height": 422,
+              "width": 240
+            },
+            "main_visible": true,
+            "scroll_width": 240,
+            "source_viewport": {
+              "height": 844,
+              "width": 390
+            },
+            "text_length": 1318,
+            "viewport_height": 422,
+            "viewport_width": 240,
+            "zoom": 2
+          },
+          "message": "Primary content remains present at 200% zoom.",
+          "state": "PASSED"
+        },
+        {
+          "check_id": "control_labels",
+          "evidence": {
+            "unlabeled": []
+          },
+          "message": "Interactive form controls have labels.",
+          "state": "PASSED"
+        },
+        {
+          "check_id": "keyboard_focusability",
+          "evidence": {
+            "unfocusable": []
+          },
+          "message": "Controls remain keyboard focusable.",
+          "state": "PASSED"
+        },
+        {
+          "check_id": "visible_focus",
+          "evidence": {
+            "focus_rule_present": true
+          },
+          "message": "CSS defines a visible focus treatment.",
+          "state": "PASSED"
+        },
+        {
+          "check_id": "heading_hierarchy",
+          "evidence": {
+            "headings": [
+              1,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2
+            ]
+          },
+          "message": "Heading levels do not skip hierarchy.",
+          "state": "PASSED"
+        },
+        {
+          "check_id": "image_alt",
+          "evidence": {
+            "missing_alt_count": 0
+          },
+          "message": "Images include alt attributes.",
+          "state": "PASSED"
+        },
+        {
+          "check_id": "status_text",
+          "evidence": {
+            "status_roles": [
+              "alert",
+              "status",
+              "alert",
+              "status"
+            ]
+          },
+          "message": "Status and failure content has announcement semantics.",
+          "state": "PASSED"
+        },
+        {
+          "check_id": "approval_failure_announcement",
+          "evidence": {
+            "roles": [
+              "alert",
+              "status",
+              "alert",
+              "status"
+            ]
+          },
+          "message": "Approval or failure states have alert semantics.",
+          "state": "PASSED"
+        },
+        {
+          "check_id": "reduced_motion",
+          "evidence": {
+            "media_rule": true
+          },
+          "message": "Reduced-motion CSS disables nonessential motion.",
+          "state": "PASSED"
+        },
+        {
+          "check_id": "contrast",
+          "evidence": {
+            "pairs": [
+              {
+                "background": "colors.bg_base",
+                "foreground": "colors.ink_primary",
+                "minimum": 7.0,
+                "passed": true,
+                "ratio": 18.72540397196172
+              },
+              {
+                "background": "colors.bg_base",
+                "foreground": "colors.ink_muted",
+                "minimum": 4.5,
+                "passed": true,
+                "ratio": 8.134983992909651
+              },
+              {
+                "background": "colors.cyan_core",
+                "foreground": "text.on_accent",
+                "minimum": 4.5,
+                "passed": true,
+                "ratio": 14.109143190553496
+              },
+              {
+                "background": "colors.bg_base",
+                "foreground": "colors.green_verified",
+                "minimum": 4.5,
+                "passed": true,
+                "ratio": 15.477524482390313
+              },
+              {
+                "background": "colors.bg_base",
+                "foreground": "colors.amber_waiting",
+                "minimum": 4.5,
+                "passed": true,
+                "ratio": 13.98094083325575
+              },
+              {
+                "background": "colors.bg_base",
+                "foreground": "colors.red_failure",
+                "minimum": 4.5,
+                "passed": true,
+                "ratio": 6.48368327256579
+              }
+            ]
+          },
+          "message": "Token contrast pairs meet declared minimums.",
+          "state": "PASSED"
+        }
+      ],
+      "events": [
+        {
+          "at": "2026-07-16T20:24:52Z",
+          "message": "Rendered accessibility audit started.",
+          "stage": "design.accessibility.started",
+          "type": "design.accessibility.started",
+          "viewport": {
+            "height": 844,
+            "width": 390
+          }
+        },
+        {
+          "at": "2026-07-16T20:24:53Z",
+          "message": "Accessibility audit completed with PASSED.",
+          "stage": "design.accessibility.completed",
+          "state": "PASSED",
+          "type": "design.accessibility.completed"
+        }
+      ],
+      "state": "PASSED",
+      "summary": {
+        "FAILED": 0,
+        "NOT_TESTED": 0,
+        "PASSED": 14,
+        "WARNING": 0
+      }
+    },
+    {
+      "audited_at": "2026-07-16T20:24:55Z",
+      "checks": [
+        {
+          "check_id": "landmarks",
+          "evidence": {
+            "ax_roles": [
+              "InlineTextBox",
+              "LabelText",
+              "RootWebArea",
+              "StaticText",
+              "alert",
+              "article",
+              "button",
+              "complementary",
+              "form",
+              "generic",
+              "heading",
+              "main",
+              "navigation",
+              "none",
+              "paragraph",
+              "sectionheader",
+              "status",
+              "strong",
+              "textbox"
+            ],
+            "main_count": 1
+          },
+          "message": "Rendered page exposes a main landmark.",
+          "state": "PASSED"
+        },
+        {
+          "check_id": "single_command_input",
+          "evidence": {
+            "count": 1
+          },
+          "message": "Rendered page exposes one Executive command form.",
+          "state": "PASSED"
+        },
+        {
+          "check_id": "touch_targets",
+          "evidence": {
+            "undersized": []
+          },
+          "message": "Rendered interactive targets meet 44px minimum dimensions.",
+          "state": "PASSED"
+        },
+        {
+          "check_id": "horizontal_overflow",
+          "evidence": {
+            "scroll_width": 1440,
+            "viewport": {
+              "height": 1000,
+              "width": 1440
+            }
+          },
+          "message": "Rendered page has no horizontal document overflow.",
+          "state": "PASSED"
+        },
+        {
+          "check_id": "high_zoom",
+          "evidence": {
+            "command_rect": {
+              "height": 188,
+              "width": 622,
+              "x": 49,
+              "y": 993.0625
+            },
+            "command_visible": true,
+            "effective_viewport": {
+              "height": 500,
+              "width": 720
+            },
+            "main_visible": true,
+            "scroll_width": 720,
+            "source_viewport": {
+              "height": 1000,
+              "width": 1440
+            },
+            "text_length": 1318,
+            "viewport_height": 500,
+            "viewport_width": 720,
+            "zoom": 2
+          },
+          "message": "Primary content remains present at 200% zoom.",
+          "state": "PASSED"
+        },
+        {
+          "check_id": "reduced_motion",
+          "evidence": {
+            "active": true,
+            "animation_names": [
+              "none",
+              "none",
+              "none",
+              "none"
+            ],
+            "transition_durations": [
+              "0s",
+              "0s",
+              "0s",
+              "0s"
+            ]
+          },
+          "message": "Rendered reduced-motion mode stops continuous motion without hiding state.",
+          "state": "PASSED"
+        },
+        {
+          "check_id": "control_labels",
+          "evidence": {
+            "unlabeled": []
+          },
+          "message": "Interactive form controls have labels.",
+          "state": "PASSED"
+        },
+        {
+          "check_id": "keyboard_focusability",
+          "evidence": {
+            "unfocusable": []
+          },
+          "message": "Controls remain keyboard focusable.",
+          "state": "PASSED"
+        },
+        {
+          "check_id": "visible_focus",
+          "evidence": {
+            "focus_rule_present": true
+          },
+          "message": "CSS defines a visible focus treatment.",
+          "state": "PASSED"
+        },
+        {
+          "check_id": "heading_hierarchy",
+          "evidence": {
+            "headings": [
+              1,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2,
+              2
+            ]
+          },
+          "message": "Heading levels do not skip hierarchy.",
+          "state": "PASSED"
+        },
+        {
+          "check_id": "image_alt",
+          "evidence": {
+            "missing_alt_count": 0
+          },
+          "message": "Images include alt attributes.",
+          "state": "PASSED"
+        },
+        {
+          "check_id": "status_text",
+          "evidence": {
+            "status_roles": [
+              "alert",
+              "status",
+              "alert",
+              "status"
+            ]
+          },
+          "message": "Status and failure content has announcement semantics.",
+          "state": "PASSED"
+        },
+        {
+          "check_id": "approval_failure_announcement",
+          "evidence": {
+            "roles": [
+              "alert",
+              "status",
+              "alert",
+              "status"
+            ]
+          },
+          "message": "Approval or failure states have alert semantics.",
+          "state": "PASSED"
+        },
+        {
+          "check_id": "contrast",
+          "evidence": {
+            "pairs": [
+              {
+                "background": "colors.bg_base",
+                "foreground": "colors.ink_primary",
+                "minimum": 7.0,
+                "passed": true,
+                "ratio": 18.72540397196172
+              },
+              {
+                "background": "colors.bg_base",
+                "foreground": "colors.ink_muted",
+                "minimum": 4.5,
+                "passed": true,
+                "ratio": 8.134983992909651
+              },
+              {
+                "background": "colors.cyan_core",
+                "foreground": "text.on_accent",
+                "minimum": 4.5,
+                "passed": true,
+                "ratio": 14.109143190553496
+              },
+              {
+                "background": "colors.bg_base",
+                "foreground": "colors.green_verified",
+                "minimum": 4.5,
+                "passed": true,
+                "ratio": 15.477524482390313
+              },
+              {
+                "background": "colors.bg_base",
+                "foreground": "colors.amber_waiting",
+                "minimum": 4.5,
+                "passed": true,
+                "ratio": 13.98094083325575
+              },
+              {
+                "background": "colors.bg_base",
+                "foreground": "colors.red_failure",
+                "minimum": 4.5,
+                "passed": true,
+                "ratio": 6.48368327256579
+              }
+            ]
+          },
+          "message": "Token contrast pairs meet declared minimums.",
+          "state": "PASSED"
+        }
+      ],
+      "events": [
+        {
+          "at": "2026-07-16T20:24:53Z",
+          "message": "Rendered accessibility audit started.",
+          "stage": "design.accessibility.started",
+          "type": "design.accessibility.started",
+          "viewport": {
+            "height": 1000,
+            "width": 1440
+          }
+        },
+        {
+          "at": "2026-07-16T20:24:55Z",
+          "message": "Accessibility audit completed with PASSED.",
+          "stage": "design.accessibility.completed",
+          "state": "PASSED",
+          "type": "design.accessibility.completed"
+        }
+      ],
+      "state": "PASSED",
+      "summary": {
+        "FAILED": 0,
+        "NOT_TESTED": 0,
+        "PASSED": 14,
+        "WARNING": 0
+      }
+    }
+  ],
+  "component_validation": {
+    "canonical_command_endpoint": "/api/executive/commands",
+    "canonical_command_endpoint_count": 1,
+    "command_surface_count": 1,
+    "contracts": [
+      {
+        "accessibility_role": "form",
+        "component_id": "command_surface",
+        "diagnostics": false,
+        "evidence_requirements": [
+          "command.received"
+        ],
+        "forbidden_fake_states": [
+          "fake_listening",
+          "fake_executing"
+        ],
+        "keyboard_behavior": "Textarea and submit button are keyboard reachable; Enter behavior remains explicit.",
+        "permitted_states": [
+          "idle",
+          "submitting",
+          "failed"
+        ],
+        "primary": true,
+        "purpose": "Single Executive command entry.",
+        "required_data": [
+          "command"
+        ],
+        "responsive_behavior": "Single column on mobile.",
+        "selector": "#executiveForm",
+        "token_usage": [
+          "colors",
+          "spacing",
+          "focus",
+          "touch"
+        ]
+      },
+      {
+        "accessibility_role": "region",
+        "component_id": "mission_header",
+        "diagnostics": false,
+        "evidence_requirements": [
+          "mission record"
+        ],
+        "forbidden_fake_states": [
+          "unverified_complete"
+        ],
+        "keyboard_behavior": "Readable in document order.",
+        "permitted_states": [
+          "idle",
+          "active",
+          "waiting",
+          "failed",
+          "completed"
+        ],
+        "primary": false,
+        "purpose": "Current mission truth.",
+        "required_data": [
+          "mission_state",
+          "verification_state"
+        ],
+        "responsive_behavior": "Status cells wrap and stack.",
+        "selector": ".executive-status-header",
+        "token_usage": [
+          "text",
+          "semantic_states"
+        ]
+      },
+      {
+        "accessibility_role": "feed",
+        "component_id": "mission_timeline",
+        "diagnostics": false,
+        "evidence_requirements": [
+          "persisted event ID"
+        ],
+        "forbidden_fake_states": [
+          "synthetic_progress"
+        ],
+        "keyboard_behavior": "Rows remain readable without pointer interaction.",
+        "permitted_states": [
+          "empty",
+          "recorded"
+        ],
+        "primary": false,
+        "purpose": "Persisted mission events.",
+        "required_data": [
+          "timeline"
+        ],
+        "responsive_behavior": "Rows become one column.",
+        "selector": "#missionStream",
+        "token_usage": [
+          "spacing",
+          "surfaces"
+        ]
+      },
+      {
+        "accessibility_role": "navigation",
+        "component_id": "office_switcher",
+        "diagnostics": false,
+        "evidence_requirements": [
+          "user action"
+        ],
+        "forbidden_fake_states": [
+          "parallel_command_path"
+        ],
+        "keyboard_behavior": "Buttons support Tab and activation.",
+        "permitted_states": [
+          "selected",
+          "unselected"
+        ],
+        "primary": false,
+        "purpose": "Switch office context without changing execution path.",
+        "required_data": [
+          "office_id"
+        ],
+        "responsive_behavior": "Grid wraps on narrow widths.",
+        "selector": ".sidebar nav",
+        "token_usage": [
+          "focus",
+          "touch"
+        ]
+      },
+      {
+        "accessibility_role": "region",
+        "component_id": "office_workspace",
+        "diagnostics": false,
+        "evidence_requirements": [
+          "Executive View projection"
+        ],
+        "forbidden_fake_states": [
+          "invented_office_activity"
+        ],
+        "keyboard_behavior": "Content follows heading order.",
+        "permitted_states": [
+          "empty",
+          "populated",
+          "blocked"
+        ],
+        "primary": false,
+        "purpose": "Display office-specific evidence.",
+        "required_data": [
+          "office_data"
+        ],
+        "responsive_behavior": "One column on mobile.",
+        "selector": ".executive-office",
+        "token_usage": [
+          "surfaces",
+          "spacing"
+        ]
+      },
+      {
+        "accessibility_role": "region",
+        "component_id": "recommendation",
+        "diagnostics": false,
+        "evidence_requirements": [
+          "verification state"
+        ],
+        "forbidden_fake_states": [
+          "unverified_recommendation"
+        ],
+        "keyboard_behavior": "Evidence links are keyboard reachable.",
+        "permitted_states": [
+          "empty",
+          "verified",
+          "blocked"
+        ],
+        "primary": false,
+        "purpose": "Verified executive recommendation.",
+        "required_data": [
+          "recommendation",
+          "verification"
+        ],
+        "responsive_behavior": "Wrap long evidence.",
+        "selector": "#recommendationPanel",
+        "token_usage": [
+          "semantic_states",
+          "text"
+        ]
+      },
+      {
+        "accessibility_role": "alertdialog",
+        "component_id": "approval_prompt",
+        "diagnostics": false,
+        "evidence_requirements": [
+          "approval event"
+        ],
+        "forbidden_fake_states": [
+          "automatic_approval"
+        ],
+        "keyboard_behavior": "Focus enters prompt and actions are keyboard operable.",
+        "permitted_states": [
+          "waiting",
+          "approved",
+          "rejected"
+        ],
+        "primary": false,
+        "purpose": "Human approval checkpoint.",
+        "required_data": [
+          "mission_id",
+          "risk",
+          "action"
+        ],
+        "responsive_behavior": "Actions stack on mobile.",
+        "selector": "[data-component='approval-prompt']",
+        "token_usage": [
+          "semantic_states",
+          "focus",
+          "touch"
+        ]
+      },
+      {
+        "accessibility_role": "alert",
+        "component_id": "blocker_message",
+        "diagnostics": false,
+        "evidence_requirements": [
+          "failure event"
+        ],
+        "forbidden_fake_states": [
+          "decorative_warning"
+        ],
+        "keyboard_behavior": "Announced without focus theft.",
+        "permitted_states": [
+          "blocked",
+          "failed"
+        ],
+        "primary": false,
+        "purpose": "Truthful execution blocker.",
+        "required_data": [
+          "failure_code",
+          "message"
+        ],
+        "responsive_behavior": "Wrap long failure text.",
+        "selector": "[data-component='blocker-message']",
+        "token_usage": [
+          "semantic_states",
+          "text"
+        ]
+      },
+      {
+        "accessibility_role": "note",
+        "component_id": "evidence_reference",
+        "diagnostics": false,
+        "evidence_requirements": [
+          "artifact path or evidence ID"
+        ],
+        "forbidden_fake_states": [
+          "fabricated_reference"
+        ],
+        "keyboard_behavior": "Links or paths are selectable and keyboard reachable.",
+        "permitted_states": [
+          "available",
+          "missing"
+        ],
+        "primary": false,
+        "purpose": "Reference persisted proof.",
+        "required_data": [
+          "reference",
+          "type"
+        ],
+        "responsive_behavior": "Break long paths.",
+        "selector": "[data-component='evidence-reference']",
+        "token_usage": [
+          "text",
+          "surfaces"
+        ]
+      },
+      {
+        "accessibility_role": "status",
+        "component_id": "status_indicator",
+        "diagnostics": false,
+        "evidence_requirements": [
+          "real state event"
+        ],
+        "forbidden_fake_states": [
+          "color_only"
+        ],
+        "keyboard_behavior": "Status text is announced.",
+        "permitted_states": [
+          "idle",
+          "active",
+          "verified",
+          "waiting",
+          "failure",
+          "disconnected"
+        ],
+        "primary": false,
+        "purpose": "Text plus semantic status treatment.",
+        "required_data": [
+          "state",
+          "label"
+        ],
+        "responsive_behavior": "Never relies on color.",
+        "selector": "[data-component='status-indicator']",
+        "token_usage": [
+          "semantic_states"
+        ]
+      },
+      {
+        "accessibility_role": "complementary",
+        "component_id": "presence_surface",
+        "diagnostics": false,
+        "evidence_requirements": [
+          "Presence event"
+        ],
+        "forbidden_fake_states": [
+          "timer_only_activity"
+        ],
+        "keyboard_behavior": "Recent events are readable in DOM order.",
+        "permitted_states": [
+          "idle",
+          "understanding",
+          "thinking",
+          "executing",
+          "waiting_for_approval",
+          "responding",
+          "warning",
+          "failure",
+          "disconnected"
+        ],
+        "primary": false,
+        "purpose": "Peripheral event-driven Fusion state.",
+        "required_data": [
+          "presence_state",
+          "events"
+        ],
+        "responsive_behavior": "Moves below primary work on mobile.",
+        "selector": ".presence-panel",
+        "token_usage": [
+          "motion",
+          "reduced_motion",
+          "semantic_states"
+        ]
+      },
+      {
+        "accessibility_role": "article",
+        "component_id": "flint_memory_item",
+        "diagnostics": false,
+        "evidence_requirements": [
+          "Flint record"
+        ],
+        "forbidden_fake_states": [
+          "unverified_trusted_memory"
+        ],
+        "keyboard_behavior": "Record references are keyboard reachable.",
+        "permitted_states": [
+          "trusted",
+          "untrusted",
+          "conflict"
+        ],
+        "primary": false,
+        "purpose": "Saved or recalled memory evidence.",
+        "required_data": [
+          "record_id",
+          "trust",
+          "reference"
+        ],
+        "responsive_behavior": "Wrap paths and scores.",
+        "selector": ".memory-item",
+        "token_usage": [
+          "surfaces",
+          "text"
+        ]
+      },
+      {
+        "accessibility_role": "article",
+        "component_id": "diagnostics_capability_row",
+        "diagnostics": true,
+        "evidence_requirements": [
+          "capability access record"
+        ],
+        "forbidden_fake_states": [
+          "generic_unknown_when_specific"
+        ],
+        "keyboard_behavior": "Details remain available by keyboard.",
+        "permitted_states": [
+          "live",
+          "stale",
+          "degraded",
+          "missing",
+          "placeholder"
+        ],
+        "primary": false,
+        "purpose": "Low-level capability truth.",
+        "required_data": [
+          "capability_key",
+          "state"
+        ],
+        "responsive_behavior": "Rows stack on mobile.",
+        "selector": ".capability-card",
+        "token_usage": [
+          "semantic_states",
+          "surfaces"
+        ]
+      }
+    ],
+    "diagnostics_primary": false,
+    "events": [
+      {
+        "at": "2026-07-16T20:24:49Z",
+        "message": "Component-contract validation completed.",
+        "stage": "design.component.validation.completed",
+        "state": "PASSED",
+        "type": "design.component.validation.completed"
+      }
+    ],
+    "failures": [],
+    "legacy_command_references": [],
+    "state": "PASSED",
+    "validated_at": "2026-07-16T20:24:49Z"
+  },
+  "design_review": {
+    "deterministic_failures": {
+      "accessibility": false,
+      "component_validation": false,
+      "synthetic_events": false,
+      "token_validation": false,
+      "visual_regression": false
+    },
+    "events": [
+      {
+        "at": "2026-07-16T20:25:26Z",
+        "message": "Deterministic design review started.",
+        "stage": "design.review.started",
+        "type": "design.review.started"
+      },
+      {
+        "at": "2026-07-16T20:25:26Z",
+        "failed_gates": [],
+        "message": "Design review completed with PASSED.",
+        "stage": "design.review.completed",
+        "state": "PASSED",
+        "type": "design.review.completed"
+      }
+    ],
+    "failed_gates": [],
+    "judge_advisory": {},
+    "reviewed_at": "2026-07-16T20:25:26Z",
+    "rubric": [
+      {
+        "category": "user_work_central",
+        "deterministic": true,
+        "evidence_references": [
+          "DESIGN.md:user_work_central",
+          "visual:desktop-idle:MATCH",
+          "visual:desktop-active-mission:MATCH",
+          "visual:desktop-blocker:MATCH",
+          "visual:desktop-completed-result:MATCH",
+          "visual:desktop-diagnostics:MATCH",
+          "visual:mobile-idle:MATCH",
+          "visual:mobile-active-mission:MATCH",
+          "visual:mobile-failed-result:MATCH",
+          "visual:desktop-zoom-200:MATCH",
+          "visual:desktop-reduced-motion:MATCH"
+        ],
+        "message": "Primary command workspace remains defined.",
+        "state": "PASSED"
+      },
+      {
+        "category": "fusion_peripheral",
+        "deterministic": true,
+        "evidence_references": [
+          "DESIGN.md:fusion_peripheral",
+          "visual:desktop-idle:MATCH",
+          "visual:desktop-active-mission:MATCH",
+          "visual:desktop-blocker:MATCH",
+          "visual:desktop-completed-result:MATCH",
+          "visual:desktop-diagnostics:MATCH",
+          "visual:mobile-idle:MATCH",
+          "visual:mobile-active-mission:MATCH",
+          "visual:mobile-failed-result:MATCH",
+          "visual:desktop-zoom-200:MATCH",
+          "visual:desktop-reduced-motion:MATCH"
+        ],
+        "message": "DESIGN.md requires a peripheral Presence system.",
+        "state": "PASSED"
+      },
+      {
+        "category": "one_command_path",
+        "deterministic": true,
+        "evidence_references": [
+          "DESIGN.md:one_command_path",
+          "component_contracts:PASSED"
+        ],
+        "message": "One primary command path is required.",
+        "state": "PASSED"
+      },
+      {
+        "category": "diagnostics_hidden_by_default",
+        "deterministic": true,
+        "evidence_references": [
+          "DESIGN.md:diagnostics_hidden_by_default",
+          "component_contracts:PASSED"
+        ],
+        "message": "Diagnostics must not be primary.",
+        "state": "PASSED"
+      },
+      {
+        "category": "real_events_only",
+        "deterministic": true,
+        "evidence_references": [
+          "DESIGN.md:real_events_only"
+        ],
+        "message": "Executive View timeline is sourced from persisted events.",
+        "state": "PASSED"
+      },
+      {
+        "category": "no_fake_activity",
+        "deterministic": true,
+        "evidence_references": [
+          "DESIGN.md:no_fake_activity"
+        ],
+        "message": "No synthetic event violation was detected.",
+        "state": "PASSED"
+      },
+      {
+        "category": "hierarchy",
+        "deterministic": true,
+        "evidence_references": [
+          "DESIGN.md:hierarchy",
+          "accessibility:PASSED",
+          "accessibility:PASSED",
+          "accessibility:PASSED"
+        ],
+        "message": "Heading hierarchy uses accessibility evidence.",
+        "state": "PASSED"
+      },
+      {
+        "category": "typography",
+        "deterministic": true,
+        "evidence_references": [
+          "DESIGN.md:typography",
+          "design_tokens:PASSED"
+        ],
+        "message": "Typography and visual values are token governed.",
+        "state": "PASSED"
+      },
+      {
+        "category": "spacing",
+        "deterministic": true,
+        "evidence_references": [
+          "DESIGN.md:spacing",
+          "design_tokens:PASSED"
+        ],
+        "message": "Spacing uses validated tokens.",
+        "state": "PASSED"
+      },
+      {
+        "category": "responsive_behavior",
+        "deterministic": true,
+        "evidence_references": [
+          "DESIGN.md:responsive_behavior",
+          "accessibility:PASSED",
+          "accessibility:PASSED",
+          "accessibility:PASSED",
+          "visual:desktop-idle:MATCH",
+          "visual:desktop-active-mission:MATCH",
+          "visual:desktop-blocker:MATCH",
+          "visual:desktop-completed-result:MATCH",
+          "visual:desktop-diagnostics:MATCH",
+          "visual:mobile-idle:MATCH",
+          "visual:mobile-active-mission:MATCH",
+          "visual:mobile-failed-result:MATCH",
+          "visual:desktop-zoom-200:MATCH",
+          "visual:desktop-reduced-motion:MATCH"
+        ],
+        "message": "Responsive viewport audits report overflow.",
+        "state": "PASSED"
+      },
+      {
+        "category": "accessibility",
+        "deterministic": true,
+        "evidence_references": [
+          "DESIGN.md:accessibility",
+          "accessibility:PASSED",
+          "accessibility:PASSED",
+          "accessibility:PASSED"
+        ],
+        "message": "Mandatory accessibility checks must pass.",
+        "state": "PASSED"
+      },
+      {
+        "category": "motion_restraint",
+        "deterministic": true,
+        "evidence_references": [
+          "DESIGN.md:motion_restraint",
+          "accessibility:PASSED",
+          "accessibility:PASSED",
+          "accessibility:PASSED"
+        ],
+        "message": "Reduced-motion behavior must be proven.",
+        "state": "PASSED"
+      },
+      {
+        "category": "status_clarity",
+        "deterministic": true,
+        "evidence_references": [
+          "DESIGN.md:status_clarity",
+          "accessibility:PASSED",
+          "accessibility:PASSED",
+          "accessibility:PASSED"
+        ],
+        "message": "Status must include text and announcement semantics.",
+        "state": "PASSED"
+      },
+      {
+        "category": "evidence_visibility",
+        "deterministic": true,
+        "evidence_references": [
+          "DESIGN.md:evidence_visibility"
+        ],
+        "message": "Executive View exposes verification and evidence references.",
+        "state": "PASSED"
+      },
+      {
+        "category": "office_context_clarity",
+        "deterministic": true,
+        "evidence_references": [
+          "DESIGN.md:office_context_clarity",
+          "component_contracts:PASSED"
+        ],
+        "message": "Office roles are documented in DESIGN.md.",
+        "state": "PASSED"
+      },
+      {
+        "category": "flint_context_clarity",
+        "deterministic": true,
+        "evidence_references": [
+          "DESIGN.md:flint_context_clarity"
+        ],
+        "message": "Flint memory role is documented, but rendered clarity remains subject to baseline review.",
+        "state": "PASSED"
+      },
+      {
+        "category": "token_enforcement",
+        "deterministic": true,
+        "evidence_references": [
+          "DESIGN.md:token_enforcement",
+          "design_tokens:PASSED"
+        ],
+        "message": "Required UI styling has no unresolved raw-value warnings.",
+        "state": "PASSED"
+      },
+      {
+        "category": "touch_targets",
+        "deterministic": true,
+        "evidence_references": [
+          "DESIGN.md:touch_targets",
+          "accessibility:PASSED",
+          "accessibility:PASSED",
+          "accessibility:PASSED"
+        ],
+        "message": "Rendered controls must meet the minimum touch-target contract.",
+        "state": "PASSED"
+      },
+      {
+        "category": "approval_clarity",
+        "deterministic": true,
+        "evidence_references": [
+          "DESIGN.md:approval_clarity",
+          "accessibility:PASSED",
+          "accessibility:PASSED",
+          "accessibility:PASSED"
+        ],
+        "message": "Approval and failure interruptions require bounded assertive announcements and persistent visible state.",
+        "state": "PASSED"
+      },
+      {
+        "category": "visual_baseline_integrity",
+        "deterministic": true,
+        "evidence_references": [
+          "DESIGN.md:visual_baseline_integrity",
+          "visual:desktop-idle:MATCH",
+          "visual:desktop-active-mission:MATCH",
+          "visual:desktop-blocker:MATCH",
+          "visual:desktop-completed-result:MATCH",
+          "visual:desktop-diagnostics:MATCH",
+          "visual:mobile-idle:MATCH",
+          "visual:mobile-active-mission:MATCH",
+          "visual:mobile-failed-result:MATCH",
+          "visual:desktop-zoom-200:MATCH",
+          "visual:desktop-reduced-motion:MATCH"
+        ],
+        "message": "Approved and current visual references must match without layout defects.",
+        "state": "PASSED"
+      },
+      {
+        "category": "evidence_references",
+        "deterministic": true,
+        "evidence_references": [
+          "DESIGN.md:evidence_references",
+          "visual:desktop-idle:MATCH",
+          "visual:desktop-active-mission:MATCH",
+          "visual:desktop-blocker:MATCH",
+          "visual:desktop-completed-result:MATCH",
+          "visual:desktop-diagnostics:MATCH",
+          "visual:mobile-idle:MATCH",
+          "visual:mobile-active-mission:MATCH",
+          "visual:mobile-failed-result:MATCH",
+          "visual:desktop-zoom-200:MATCH",
+          "visual:desktop-reduced-motion:MATCH"
+        ],
+        "message": "Every visual result must preserve approved/current references and a screenshot hash.",
+        "state": "PASSED"
+      }
+    ],
+    "state": "PASSED"
+  },
+  "executive_view_reference": {
+    "command_id": "exec-3ba95181a573",
+    "mission_state": "FAILED",
+    "verification_state": "FAILED"
+  },
+  "state": "PASSED",
+  "token_validation": {
+    "contrast_results": [
+      {
+        "background": "colors.bg_base",
+        "foreground": "colors.ink_primary",
+        "minimum": 7.0,
+        "passed": true,
+        "ratio": 18.72540397196172
+      },
+      {
+        "background": "colors.bg_base",
+        "foreground": "colors.ink_muted",
+        "minimum": 4.5,
+        "passed": true,
+        "ratio": 8.134983992909651
+      },
+      {
+        "background": "colors.cyan_core",
+        "foreground": "text.on_accent",
+        "minimum": 4.5,
+        "passed": true,
+        "ratio": 14.109143190553496
+      },
+      {
+        "background": "colors.bg_base",
+        "foreground": "colors.green_verified",
+        "minimum": 4.5,
+        "passed": true,
+        "ratio": 15.477524482390313
+      },
+      {
+        "background": "colors.bg_base",
+        "foreground": "colors.amber_waiting",
+        "minimum": 4.5,
+        "passed": true,
+        "ratio": 13.98094083325575
+      },
+      {
+        "background": "colors.bg_base",
+        "foreground": "colors.red_failure",
+        "minimum": 4.5,
+        "passed": true,
+        "ratio": 6.48368327256579
+      }
+    ],
+    "css_reference_count": 216,
+    "events": [
+      {
+        "at": "2026-07-16T20:24:49Z",
+        "message": "Design-token validation started.",
+        "stage": "design.tokens.validation.started",
+        "type": "design.tokens.validation.started"
+      },
+      {
+        "at": "2026-07-16T20:24:49Z",
+        "issue_count": 0,
+        "message": "Design-token validation completed with PASSED.",
+        "stage": "design.tokens.validation.completed",
+        "state": "PASSED",
+        "type": "design.tokens.validation.completed"
+      }
+    ],
+    "issues": [],
+    "raw_value_count": 0,
+    "raw_value_exemptions": [],
+    "state": "PASSED",
+    "token_count": 190
+  },
+  "visual_baselines": [
+    {
+      "approval_status": "UNCHANGED",
+      "baseline_reference": "/Users/landlord/Documents/Codex/2026-06-24/i-need-this-stack-on-my/dashboard/visual-baselines/approved/desktop-idle.png",
+      "captured_at": "2026-07-16T20:24:58Z",
+      "changed_region_summary": {
+        "bounding_box": null,
+        "changed_pixels": 0,
+        "changed_ratio": 0.0
+      },
+      "current_reference": "/Users/landlord/Documents/Codex/2026-06-24/i-need-this-stack-on-my/dashboard/visual-baselines/current/desktop-idle.png",
+      "deterministic_region_masks": [],
+      "diff_result": {
+        "baseline_dimensions": {
+          "height": 1000,
+          "width": 1440
+        },
+        "baseline_hash": "beaad39a392309b5dc039ac4982267015ef6184dab7654e63968c9d916a4bb54",
+        "changed_bounding_box": null,
+        "changed_pixels": 0,
+        "changed_ratio": 0.0,
+        "compared_pixels": 1440000,
+        "comparison_method": "exact_rgba_pixel_diff",
+        "current_dimensions": {
+          "height": 1000,
+          "width": 1440
+        },
+        "current_hash": "beaad39a392309b5dc039ac4982267015ef6184dab7654e63968c9d916a4bb54",
+        "dimensions_match": true,
+        "events": [
+          {
+            "at": "2026-07-16T20:24:55Z",
+            "message": "Capturing visual baseline desktop-idle.",
+            "name": "desktop-idle",
+            "stage": "design.baseline.capture.started",
+            "type": "design.baseline.capture.started"
+          },
+          {
+            "at": "2026-07-16T20:24:58Z",
+            "message": "Captured visual baseline desktop-idle.",
+            "name": "desktop-idle",
+            "screenshot_hash": "beaad39a392309b5dc039ac4982267015ef6184dab7654e63968c9d916a4bb54",
+            "stage": "design.baseline.capture.completed",
+            "type": "design.baseline.capture.completed"
+          },
+          {
+            "at": "2026-07-16T20:24:58Z",
+            "message": "Visual comparison for desktop-idle is MATCH.",
+            "name": "desktop-idle",
+            "stage": "design.visual_diff.completed",
+            "state": "MATCH",
+            "type": "design.visual_diff.completed"
+          }
+        ],
+        "previous_baseline_hash": "beaad39a392309b5dc039ac4982267015ef6184dab7654e63968c9d916a4bb54",
+        "state": "MATCH"
+      },
+      "layout_issues": [],
+      "name": "desktop-idle",
+      "page_state": "idle",
+      "pixel_dimensions": {
+        "height": 1000,
+        "width": 1440
+      },
+      "qa_mode": {
+        "reduced_motion": false,
+        "zoom": 1.0
+      },
+      "screenshot_hash": "beaad39a392309b5dc039ac4982267015ef6184dab7654e63968c9d916a4bb54",
+      "screenshot_path": "/Users/landlord/Documents/Codex/2026-06-24/i-need-this-stack-on-my/dashboard/visual-baselines/current/desktop-idle.png",
+      "viewport": {
+        "height": 1000,
+        "width": 1440
+      }
+    },
+    {
+      "approval_status": "UNCHANGED",
+      "baseline_reference": "/Users/landlord/Documents/Codex/2026-06-24/i-need-this-stack-on-my/dashboard/visual-baselines/approved/desktop-active-mission.png",
+      "captured_at": "2026-07-16T20:25:02Z",
+      "changed_region_summary": {
+        "bounding_box": null,
+        "changed_pixels": 0,
+        "changed_ratio": 0.0
+      },
+      "current_reference": "/Users/landlord/Documents/Codex/2026-06-24/i-need-this-stack-on-my/dashboard/visual-baselines/current/desktop-active-mission.png",
+      "deterministic_region_masks": [],
+      "diff_result": {
+        "baseline_dimensions": {
+          "height": 1000,
+          "width": 1440
+        },
+        "baseline_hash": "bb4d072757e2e8540da37110119a5e38efe7b10e74b0ee0426e578933a4bf177",
+        "changed_bounding_box": null,
+        "changed_pixels": 0,
+        "changed_ratio": 0.0,
+        "compared_pixels": 1440000,
+        "comparison_method": "exact_rgba_pixel_diff",
+        "current_dimensions": {
+          "height": 1000,
+          "width": 1440
+        },
+        "current_hash": "bb4d072757e2e8540da37110119a5e38efe7b10e74b0ee0426e578933a4bf177",
+        "dimensions_match": true,
+        "events": [
+          {
+            "at": "2026-07-16T20:24:59Z",
+            "message": "Capturing visual baseline desktop-active-mission.",
+            "name": "desktop-active-mission",
+            "stage": "design.baseline.capture.started",
+            "type": "design.baseline.capture.started"
+          },
+          {
+            "at": "2026-07-16T20:25:02Z",
+            "message": "Captured visual baseline desktop-active-mission.",
+            "name": "desktop-active-mission",
+            "screenshot_hash": "bb4d072757e2e8540da37110119a5e38efe7b10e74b0ee0426e578933a4bf177",
+            "stage": "design.baseline.capture.completed",
+            "type": "design.baseline.capture.completed"
+          },
+          {
+            "at": "2026-07-16T20:25:02Z",
+            "message": "Visual comparison for desktop-active-mission is MATCH.",
+            "name": "desktop-active-mission",
+            "stage": "design.visual_diff.completed",
+            "state": "MATCH",
+            "type": "design.visual_diff.completed"
+          }
+        ],
+        "previous_baseline_hash": "bb4d072757e2e8540da37110119a5e38efe7b10e74b0ee0426e578933a4bf177",
+        "state": "MATCH"
+      },
+      "layout_issues": [],
+      "name": "desktop-active-mission",
+      "page_state": "active",
+      "pixel_dimensions": {
+        "height": 1000,
+        "width": 1440
+      },
+      "qa_mode": {
+        "reduced_motion": false,
+        "zoom": 1.0
+      },
+      "screenshot_hash": "bb4d072757e2e8540da37110119a5e38efe7b10e74b0ee0426e578933a4bf177",
+      "screenshot_path": "/Users/landlord/Documents/Codex/2026-06-24/i-need-this-stack-on-my/dashboard/visual-baselines/current/desktop-active-mission.png",
+      "viewport": {
+        "height": 1000,
+        "width": 1440
+      }
+    },
+    {
+      "approval_status": "UNCHANGED",
+      "baseline_reference": "/Users/landlord/Documents/Codex/2026-06-24/i-need-this-stack-on-my/dashboard/visual-baselines/approved/desktop-blocker.png",
+      "captured_at": "2026-07-16T20:25:06Z",
+      "changed_region_summary": {
+        "bounding_box": null,
+        "changed_pixels": 0,
+        "changed_ratio": 0.0
+      },
+      "current_reference": "/Users/landlord/Documents/Codex/2026-06-24/i-need-this-stack-on-my/dashboard/visual-baselines/current/desktop-blocker.png",
+      "deterministic_region_masks": [],
+      "diff_result": {
+        "baseline_dimensions": {
+          "height": 1000,
+          "width": 1440
+        },
+        "baseline_hash": "e8945d6beec75ee95744a8b83d7ba5a2dbd2641cf798f30de8ff489aedecfb6a",
+        "changed_bounding_box": null,
+        "changed_pixels": 0,
+        "changed_ratio": 0.0,
+        "compared_pixels": 1440000,
+        "comparison_method": "exact_rgba_pixel_diff",
+        "current_dimensions": {
+          "height": 1000,
+          "width": 1440
+        },
+        "current_hash": "e8945d6beec75ee95744a8b83d7ba5a2dbd2641cf798f30de8ff489aedecfb6a",
+        "dimensions_match": true,
+        "events": [
+          {
+            "at": "2026-07-16T20:25:02Z",
+            "message": "Capturing visual baseline desktop-blocker.",
+            "name": "desktop-blocker",
+            "stage": "design.baseline.capture.started",
+            "type": "design.baseline.capture.started"
+          },
+          {
+            "at": "2026-07-16T20:25:06Z",
+            "message": "Captured visual baseline desktop-blocker.",
+            "name": "desktop-blocker",
+            "screenshot_hash": "e8945d6beec75ee95744a8b83d7ba5a2dbd2641cf798f30de8ff489aedecfb6a",
+            "stage": "design.baseline.capture.completed",
+            "type": "design.baseline.capture.completed"
+          },
+          {
+            "at": "2026-07-16T20:25:06Z",
+            "message": "Visual comparison for desktop-blocker is MATCH.",
+            "name": "desktop-blocker",
+            "stage": "design.visual_diff.completed",
+            "state": "MATCH",
+            "type": "design.visual_diff.completed"
+          }
+        ],
+        "previous_baseline_hash": "e8945d6beec75ee95744a8b83d7ba5a2dbd2641cf798f30de8ff489aedecfb6a",
+        "state": "MATCH"
+      },
+      "layout_issues": [],
+      "name": "desktop-blocker",
+      "page_state": "blocker",
+      "pixel_dimensions": {
+        "height": 1000,
+        "width": 1440
+      },
+      "qa_mode": {
+        "reduced_motion": false,
+        "zoom": 1.0
+      },
+      "screenshot_hash": "e8945d6beec75ee95744a8b83d7ba5a2dbd2641cf798f30de8ff489aedecfb6a",
+      "screenshot_path": "/Users/landlord/Documents/Codex/2026-06-24/i-need-this-stack-on-my/dashboard/visual-baselines/current/desktop-blocker.png",
+      "viewport": {
+        "height": 1000,
+        "width": 1440
+      }
+    },
+    {
+      "approval_status": "UNCHANGED",
+      "baseline_reference": "/Users/landlord/Documents/Codex/2026-06-24/i-need-this-stack-on-my/dashboard/visual-baselines/approved/desktop-completed-result.png",
+      "captured_at": "2026-07-16T20:25:10Z",
+      "changed_region_summary": {
+        "bounding_box": null,
+        "changed_pixels": 0,
+        "changed_ratio": 0.0
+      },
+      "current_reference": "/Users/landlord/Documents/Codex/2026-06-24/i-need-this-stack-on-my/dashboard/visual-baselines/current/desktop-completed-result.png",
+      "deterministic_region_masks": [],
+      "diff_result": {
+        "baseline_dimensions": {
+          "height": 1000,
+          "width": 1440
+        },
+        "baseline_hash": "d690e34ab9733f1b35d4bf341d662a38aa43cf624fec8ddfd773e50d7e5fd3ca",
+        "changed_bounding_box": null,
+        "changed_pixels": 0,
+        "changed_ratio": 0.0,
+        "compared_pixels": 1440000,
+        "comparison_method": "exact_rgba_pixel_diff",
+        "current_dimensions": {
+          "height": 1000,
+          "width": 1440
+        },
+        "current_hash": "d690e34ab9733f1b35d4bf341d662a38aa43cf624fec8ddfd773e50d7e5fd3ca",
+        "dimensions_match": true,
+        "events": [
+          {
+            "at": "2026-07-16T20:25:06Z",
+            "message": "Capturing visual baseline desktop-completed-result.",
+            "name": "desktop-completed-result",
+            "stage": "design.baseline.capture.started",
+            "type": "design.baseline.capture.started"
+          },
+          {
+            "at": "2026-07-16T20:25:10Z",
+            "message": "Captured visual baseline desktop-completed-result.",
+            "name": "desktop-completed-result",
+            "screenshot_hash": "d690e34ab9733f1b35d4bf341d662a38aa43cf624fec8ddfd773e50d7e5fd3ca",
+            "stage": "design.baseline.capture.completed",
+            "type": "design.baseline.capture.completed"
+          },
+          {
+            "at": "2026-07-16T20:25:10Z",
+            "message": "Visual comparison for desktop-completed-result is MATCH.",
+            "name": "desktop-completed-result",
+            "stage": "design.visual_diff.completed",
+            "state": "MATCH",
+            "type": "design.visual_diff.completed"
+          }
+        ],
+        "previous_baseline_hash": "d690e34ab9733f1b35d4bf341d662a38aa43cf624fec8ddfd773e50d7e5fd3ca",
+        "state": "MATCH"
+      },
+      "layout_issues": [],
+      "name": "desktop-completed-result",
+      "page_state": "completed",
+      "pixel_dimensions": {
+        "height": 1000,
+        "width": 1440
+      },
+      "qa_mode": {
+        "reduced_motion": false,
+        "zoom": 1.0
+      },
+      "screenshot_hash": "d690e34ab9733f1b35d4bf341d662a38aa43cf624fec8ddfd773e50d7e5fd3ca",
+      "screenshot_path": "/Users/landlord/Documents/Codex/2026-06-24/i-need-this-stack-on-my/dashboard/visual-baselines/current/desktop-completed-result.png",
+      "viewport": {
+        "height": 1000,
+        "width": 1440
+      }
+    },
+    {
+      "approval_status": "UNCHANGED",
+      "baseline_reference": "/Users/landlord/Documents/Codex/2026-06-24/i-need-this-stack-on-my/dashboard/visual-baselines/approved/desktop-diagnostics.png",
+      "captured_at": "2026-07-16T20:25:14Z",
+      "changed_region_summary": {
+        "bounding_box": null,
+        "changed_pixels": 0,
+        "changed_ratio": 0.0
+      },
+      "current_reference": "/Users/landlord/Documents/Codex/2026-06-24/i-need-this-stack-on-my/dashboard/visual-baselines/current/desktop-diagnostics.png",
+      "deterministic_region_masks": [],
+      "diff_result": {
+        "baseline_dimensions": {
+          "height": 1000,
+          "width": 1440
+        },
+        "baseline_hash": "c025bccc2b3c8120e638e0b779848fb9e15c5a6009a6688d99164bf80ba28cb8",
+        "changed_bounding_box": null,
+        "changed_pixels": 0,
+        "changed_ratio": 0.0,
+        "compared_pixels": 1440000,
+        "comparison_method": "exact_rgba_pixel_diff",
+        "current_dimensions": {
+          "height": 1000,
+          "width": 1440
+        },
+        "current_hash": "c025bccc2b3c8120e638e0b779848fb9e15c5a6009a6688d99164bf80ba28cb8",
+        "dimensions_match": true,
+        "events": [
+          {
+            "at": "2026-07-16T20:25:10Z",
+            "message": "Capturing visual baseline desktop-diagnostics.",
+            "name": "desktop-diagnostics",
+            "stage": "design.baseline.capture.started",
+            "type": "design.baseline.capture.started"
+          },
+          {
+            "at": "2026-07-16T20:25:14Z",
+            "message": "Captured visual baseline desktop-diagnostics.",
+            "name": "desktop-diagnostics",
+            "screenshot_hash": "c025bccc2b3c8120e638e0b779848fb9e15c5a6009a6688d99164bf80ba28cb8",
+            "stage": "design.baseline.capture.completed",
+            "type": "design.baseline.capture.completed"
+          },
+          {
+            "at": "2026-07-16T20:25:14Z",
+            "message": "Visual comparison for desktop-diagnostics is MATCH.",
+            "name": "desktop-diagnostics",
+            "stage": "design.visual_diff.completed",
+            "state": "MATCH",
+            "type": "design.visual_diff.completed"
+          }
+        ],
+        "previous_baseline_hash": "c025bccc2b3c8120e638e0b779848fb9e15c5a6009a6688d99164bf80ba28cb8",
+        "state": "MATCH"
+      },
+      "layout_issues": [],
+      "name": "desktop-diagnostics",
+      "page_state": "diagnostics",
+      "pixel_dimensions": {
+        "height": 1000,
+        "width": 1440
+      },
+      "qa_mode": {
+        "reduced_motion": false,
+        "zoom": 1.0
+      },
+      "screenshot_hash": "c025bccc2b3c8120e638e0b779848fb9e15c5a6009a6688d99164bf80ba28cb8",
+      "screenshot_path": "/Users/landlord/Documents/Codex/2026-06-24/i-need-this-stack-on-my/dashboard/visual-baselines/current/desktop-diagnostics.png",
+      "viewport": {
+        "height": 1000,
+        "width": 1440
+      }
+    },
+    {
+      "approval_status": "UNCHANGED",
+      "baseline_reference": "/Users/landlord/Documents/Codex/2026-06-24/i-need-this-stack-on-my/dashboard/visual-baselines/approved/mobile-idle.png",
+      "captured_at": "2026-07-16T20:25:16Z",
+      "changed_region_summary": {
+        "bounding_box": null,
+        "changed_pixels": 0,
+        "changed_ratio": 0.0
+      },
+      "current_reference": "/Users/landlord/Documents/Codex/2026-06-24/i-need-this-stack-on-my/dashboard/visual-baselines/current/mobile-idle.png",
+      "deterministic_region_masks": [],
+      "diff_result": {
+        "baseline_dimensions": {
+          "height": 844,
+          "width": 390
+        },
+        "baseline_hash": "c7fd9a2caecb2d8c53e7d08289d8f548d610fdfb2251e83172e5647b2569b8cd",
+        "changed_bounding_box": null,
+        "changed_pixels": 0,
+        "changed_ratio": 0.0,
+        "compared_pixels": 329160,
+        "comparison_method": "exact_rgba_pixel_diff",
+        "current_dimensions": {
+          "height": 844,
+          "width": 390
+        },
+        "current_hash": "c7fd9a2caecb2d8c53e7d08289d8f548d610fdfb2251e83172e5647b2569b8cd",
+        "dimensions_match": true,
+        "events": [
+          {
+            "at": "2026-07-16T20:25:14Z",
+            "message": "Capturing visual baseline mobile-idle.",
+            "name": "mobile-idle",
+            "stage": "design.baseline.capture.started",
+            "type": "design.baseline.capture.started"
+          },
+          {
+            "at": "2026-07-16T20:25:16Z",
+            "message": "Captured visual baseline mobile-idle.",
+            "name": "mobile-idle",
+            "screenshot_hash": "c7fd9a2caecb2d8c53e7d08289d8f548d610fdfb2251e83172e5647b2569b8cd",
+            "stage": "design.baseline.capture.completed",
+            "type": "design.baseline.capture.completed"
+          },
+          {
+            "at": "2026-07-16T20:25:16Z",
+            "message": "Visual comparison for mobile-idle is MATCH.",
+            "name": "mobile-idle",
+            "stage": "design.visual_diff.completed",
+            "state": "MATCH",
+            "type": "design.visual_diff.completed"
+          }
+        ],
+        "previous_baseline_hash": "c7fd9a2caecb2d8c53e7d08289d8f548d610fdfb2251e83172e5647b2569b8cd",
+        "state": "MATCH"
+      },
+      "layout_issues": [],
+      "name": "mobile-idle",
+      "page_state": "idle",
+      "pixel_dimensions": {
+        "height": 844,
+        "width": 390
+      },
+      "qa_mode": {
+        "reduced_motion": false,
+        "zoom": 1.0
+      },
+      "screenshot_hash": "c7fd9a2caecb2d8c53e7d08289d8f548d610fdfb2251e83172e5647b2569b8cd",
+      "screenshot_path": "/Users/landlord/Documents/Codex/2026-06-24/i-need-this-stack-on-my/dashboard/visual-baselines/current/mobile-idle.png",
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "approval_status": "UNCHANGED",
+      "baseline_reference": "/Users/landlord/Documents/Codex/2026-06-24/i-need-this-stack-on-my/dashboard/visual-baselines/approved/mobile-active-mission.png",
+      "captured_at": "2026-07-16T20:25:18Z",
+      "changed_region_summary": {
+        "bounding_box": null,
+        "changed_pixels": 0,
+        "changed_ratio": 0.0
+      },
+      "current_reference": "/Users/landlord/Documents/Codex/2026-06-24/i-need-this-stack-on-my/dashboard/visual-baselines/current/mobile-active-mission.png",
+      "deterministic_region_masks": [],
+      "diff_result": {
+        "baseline_dimensions": {
+          "height": 844,
+          "width": 390
+        },
+        "baseline_hash": "0d3217c88dc02cd3af680c868e84cc584dee7743c7acfe5467e4bcb2c8c920e4",
+        "changed_bounding_box": null,
+        "changed_pixels": 0,
+        "changed_ratio": 0.0,
+        "compared_pixels": 329160,
+        "comparison_method": "exact_rgba_pixel_diff",
+        "current_dimensions": {
+          "height": 844,
+          "width": 390
+        },
+        "current_hash": "0d3217c88dc02cd3af680c868e84cc584dee7743c7acfe5467e4bcb2c8c920e4",
+        "dimensions_match": true,
+        "events": [
+          {
+            "at": "2026-07-16T20:25:16Z",
+            "message": "Capturing visual baseline mobile-active-mission.",
+            "name": "mobile-active-mission",
+            "stage": "design.baseline.capture.started",
+            "type": "design.baseline.capture.started"
+          },
+          {
+            "at": "2026-07-16T20:25:18Z",
+            "message": "Captured visual baseline mobile-active-mission.",
+            "name": "mobile-active-mission",
+            "screenshot_hash": "0d3217c88dc02cd3af680c868e84cc584dee7743c7acfe5467e4bcb2c8c920e4",
+            "stage": "design.baseline.capture.completed",
+            "type": "design.baseline.capture.completed"
+          },
+          {
+            "at": "2026-07-16T20:25:18Z",
+            "message": "Visual comparison for mobile-active-mission is MATCH.",
+            "name": "mobile-active-mission",
+            "stage": "design.visual_diff.completed",
+            "state": "MATCH",
+            "type": "design.visual_diff.completed"
+          }
+        ],
+        "previous_baseline_hash": "0d3217c88dc02cd3af680c868e84cc584dee7743c7acfe5467e4bcb2c8c920e4",
+        "state": "MATCH"
+      },
+      "layout_issues": [],
+      "name": "mobile-active-mission",
+      "page_state": "active",
+      "pixel_dimensions": {
+        "height": 844,
+        "width": 390
+      },
+      "qa_mode": {
+        "reduced_motion": false,
+        "zoom": 1.0
+      },
+      "screenshot_hash": "0d3217c88dc02cd3af680c868e84cc584dee7743c7acfe5467e4bcb2c8c920e4",
+      "screenshot_path": "/Users/landlord/Documents/Codex/2026-06-24/i-need-this-stack-on-my/dashboard/visual-baselines/current/mobile-active-mission.png",
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "approval_status": "UNCHANGED",
+      "baseline_reference": "/Users/landlord/Documents/Codex/2026-06-24/i-need-this-stack-on-my/dashboard/visual-baselines/approved/mobile-failed-result.png",
+      "captured_at": "2026-07-16T20:25:20Z",
+      "changed_region_summary": {
+        "bounding_box": null,
+        "changed_pixels": 0,
+        "changed_ratio": 0.0
+      },
+      "current_reference": "/Users/landlord/Documents/Codex/2026-06-24/i-need-this-stack-on-my/dashboard/visual-baselines/current/mobile-failed-result.png",
+      "deterministic_region_masks": [],
+      "diff_result": {
+        "baseline_dimensions": {
+          "height": 844,
+          "width": 390
+        },
+        "baseline_hash": "674be98eca80e3bae2844058d0734787e494f118732f90be270a585e4cc04417",
+        "changed_bounding_box": null,
+        "changed_pixels": 0,
+        "changed_ratio": 0.0,
+        "compared_pixels": 329160,
+        "comparison_method": "exact_rgba_pixel_diff",
+        "current_dimensions": {
+          "height": 844,
+          "width": 390
+        },
+        "current_hash": "674be98eca80e3bae2844058d0734787e494f118732f90be270a585e4cc04417",
+        "dimensions_match": true,
+        "events": [
+          {
+            "at": "2026-07-16T20:25:18Z",
+            "message": "Capturing visual baseline mobile-failed-result.",
+            "name": "mobile-failed-result",
+            "stage": "design.baseline.capture.started",
+            "type": "design.baseline.capture.started"
+          },
+          {
+            "at": "2026-07-16T20:25:20Z",
+            "message": "Captured visual baseline mobile-failed-result.",
+            "name": "mobile-failed-result",
+            "screenshot_hash": "674be98eca80e3bae2844058d0734787e494f118732f90be270a585e4cc04417",
+            "stage": "design.baseline.capture.completed",
+            "type": "design.baseline.capture.completed"
+          },
+          {
+            "at": "2026-07-16T20:25:20Z",
+            "message": "Visual comparison for mobile-failed-result is MATCH.",
+            "name": "mobile-failed-result",
+            "stage": "design.visual_diff.completed",
+            "state": "MATCH",
+            "type": "design.visual_diff.completed"
+          }
+        ],
+        "previous_baseline_hash": "674be98eca80e3bae2844058d0734787e494f118732f90be270a585e4cc04417",
+        "state": "MATCH"
+      },
+      "layout_issues": [],
+      "name": "mobile-failed-result",
+      "page_state": "failed",
+      "pixel_dimensions": {
+        "height": 844,
+        "width": 390
+      },
+      "qa_mode": {
+        "reduced_motion": false,
+        "zoom": 1.0
+      },
+      "screenshot_hash": "674be98eca80e3bae2844058d0734787e494f118732f90be270a585e4cc04417",
+      "screenshot_path": "/Users/landlord/Documents/Codex/2026-06-24/i-need-this-stack-on-my/dashboard/visual-baselines/current/mobile-failed-result.png",
+      "viewport": {
+        "height": 844,
+        "width": 390
+      }
+    },
+    {
+      "approval_status": "UNCHANGED",
+      "baseline_reference": "/Users/landlord/Documents/Codex/2026-06-24/i-need-this-stack-on-my/dashboard/visual-baselines/approved/desktop-zoom-200.png",
+      "captured_at": "2026-07-16T20:25:22Z",
+      "changed_region_summary": {
+        "bounding_box": null,
+        "changed_pixels": 0,
+        "changed_ratio": 0.0
+      },
+      "current_reference": "/Users/landlord/Documents/Codex/2026-06-24/i-need-this-stack-on-my/dashboard/visual-baselines/current/desktop-zoom-200.png",
+      "deterministic_region_masks": [],
+      "diff_result": {
+        "baseline_dimensions": {
+          "height": 500,
+          "width": 720
+        },
+        "baseline_hash": "fb70027d981e7a18df2f10bf7568f8327922ab4904c8f2015b84ccee885541f8",
+        "changed_bounding_box": null,
+        "changed_pixels": 0,
+        "changed_ratio": 0.0,
+        "compared_pixels": 360000,
+        "comparison_method": "exact_rgba_pixel_diff",
+        "current_dimensions": {
+          "height": 500,
+          "width": 720
+        },
+        "current_hash": "fb70027d981e7a18df2f10bf7568f8327922ab4904c8f2015b84ccee885541f8",
+        "dimensions_match": true,
+        "events": [
+          {
+            "at": "2026-07-16T20:25:20Z",
+            "message": "Capturing visual baseline desktop-zoom-200.",
+            "name": "desktop-zoom-200",
+            "stage": "design.baseline.capture.started",
+            "type": "design.baseline.capture.started"
+          },
+          {
+            "at": "2026-07-16T20:25:22Z",
+            "message": "Captured visual baseline desktop-zoom-200.",
+            "name": "desktop-zoom-200",
+            "screenshot_hash": "fb70027d981e7a18df2f10bf7568f8327922ab4904c8f2015b84ccee885541f8",
+            "stage": "design.baseline.capture.completed",
+            "type": "design.baseline.capture.completed"
+          },
+          {
+            "at": "2026-07-16T20:25:22Z",
+            "message": "Visual comparison for desktop-zoom-200 is MATCH.",
+            "name": "desktop-zoom-200",
+            "stage": "design.visual_diff.completed",
+            "state": "MATCH",
+            "type": "design.visual_diff.completed"
+          }
+        ],
+        "previous_baseline_hash": "fb70027d981e7a18df2f10bf7568f8327922ab4904c8f2015b84ccee885541f8",
+        "state": "MATCH"
+      },
+      "layout_issues": [],
+      "name": "desktop-zoom-200",
+      "page_state": "idle",
+      "pixel_dimensions": {
+        "height": 500,
+        "width": 720
+      },
+      "qa_mode": {
+        "reduced_motion": false,
+        "zoom": 2.0
+      },
+      "screenshot_hash": "fb70027d981e7a18df2f10bf7568f8327922ab4904c8f2015b84ccee885541f8",
+      "screenshot_path": "/Users/landlord/Documents/Codex/2026-06-24/i-need-this-stack-on-my/dashboard/visual-baselines/current/desktop-zoom-200.png",
+      "viewport": {
+        "height": 1000,
+        "width": 1440
+      }
+    },
+    {
+      "approval_status": "UNCHANGED",
+      "baseline_reference": "/Users/landlord/Documents/Codex/2026-06-24/i-need-this-stack-on-my/dashboard/visual-baselines/approved/desktop-reduced-motion.png",
+      "captured_at": "2026-07-16T20:25:26Z",
+      "changed_region_summary": {
+        "bounding_box": null,
+        "changed_pixels": 0,
+        "changed_ratio": 0.0
+      },
+      "current_reference": "/Users/landlord/Documents/Codex/2026-06-24/i-need-this-stack-on-my/dashboard/visual-baselines/current/desktop-reduced-motion.png",
+      "deterministic_region_masks": [],
+      "diff_result": {
+        "baseline_dimensions": {
+          "height": 1000,
+          "width": 1440
+        },
+        "baseline_hash": "bb4d072757e2e8540da37110119a5e38efe7b10e74b0ee0426e578933a4bf177",
+        "changed_bounding_box": null,
+        "changed_pixels": 0,
+        "changed_ratio": 0.0,
+        "compared_pixels": 1440000,
+        "comparison_method": "exact_rgba_pixel_diff",
+        "current_dimensions": {
+          "height": 1000,
+          "width": 1440
+        },
+        "current_hash": "bb4d072757e2e8540da37110119a5e38efe7b10e74b0ee0426e578933a4bf177",
+        "dimensions_match": true,
+        "events": [
+          {
+            "at": "2026-07-16T20:25:22Z",
+            "message": "Capturing visual baseline desktop-reduced-motion.",
+            "name": "desktop-reduced-motion",
+            "stage": "design.baseline.capture.started",
+            "type": "design.baseline.capture.started"
+          },
+          {
+            "at": "2026-07-16T20:25:26Z",
+            "message": "Captured visual baseline desktop-reduced-motion.",
+            "name": "desktop-reduced-motion",
+            "screenshot_hash": "bb4d072757e2e8540da37110119a5e38efe7b10e74b0ee0426e578933a4bf177",
+            "stage": "design.baseline.capture.completed",
+            "type": "design.baseline.capture.completed"
+          },
+          {
+            "at": "2026-07-16T20:25:26Z",
+            "message": "Visual comparison for desktop-reduced-motion is MATCH.",
+            "name": "desktop-reduced-motion",
+            "stage": "design.visual_diff.completed",
+            "state": "MATCH",
+            "type": "design.visual_diff.completed"
+          }
+        ],
+        "previous_baseline_hash": "bb4d072757e2e8540da37110119a5e38efe7b10e74b0ee0426e578933a4bf177",
+        "state": "MATCH"
+      },
+      "layout_issues": [],
+      "name": "desktop-reduced-motion",
+      "page_state": "active",
+      "pixel_dimensions": {
+        "height": 1000,
+        "width": 1440
+      },
+      "qa_mode": {
+        "reduced_motion": true,
+        "zoom": 1.0
+      },
+      "screenshot_hash": "bb4d072757e2e8540da37110119a5e38efe7b10e74b0ee0426e578933a4bf177",
+      "screenshot_path": "/Users/landlord/Documents/Codex/2026-06-24/i-need-this-stack-on-my/dashboard/visual-baselines/current/desktop-reduced-motion.png",
+      "viewport": {
+        "height": 1000,
+        "width": 1440
+      }
+    }
+  ]
+}

@@ -19,7 +19,9 @@ dashboard/logs/
 dashboard/runtime/
 dashboard/*.pid
 dashboard/__pycache__/
+dashboard/visual-baselines/current/
 flint/memory/executive/
+flint/memory/executive_plans/
 flint/memory/missions/
 flint/memory/reality_smoke/
 flint/memory/execution_proofs/
