@@ -5,6 +5,7 @@ const state = {
   executiveEventSource: null,
   activeIncident: null,
   lastAnnouncementKey: null,
+  activeSidebarPanel: "conversation",
 };
 
 const $ = (id) => document.getElementById(id);
@@ -97,24 +98,34 @@ async function loadCapabilities() {
 }
 
 async function loadMissions() {
-  if (!$("missionList")) return;
+  if (!$("missionList") && !$("homeMissionList")) return;
   const data = await api("/api/missions");
   if (!data.ok) {
-    $("missionList").innerHTML = `<p class="muted">${escapeHtml(data.message || "Missions unavailable.")}</p>`;
+    [$("missionList"), $("homeMissionList")].filter(Boolean).forEach((target) => {
+      target.innerHTML = `<p class="muted">${escapeHtml(data.message || "Missions unavailable.")}</p>`;
+    });
     return;
   }
   const missions = data.missions || [];
-  $("missionList").innerHTML = missions.map((mission) => `
+  const missionRows = missions.map((mission) => `
     <button class="mission-row" type="button" data-mission-id="${escapeHtml(mission.id)}">
-      <span>${escapeHtml(mission.status || "unknown")}</span>
+      <span>${escapeHtml(mission.current_state || mission.status || "unknown")}</span>
       <strong>${escapeHtml(mission.user_goal || mission.id)}</strong>
       <small>${escapeHtml(mission.task_count || 0)} tasks · approval ${mission.approvals_required ? "needed" : "not needed"}</small>
     </button>
   `).join("") || `<p class="muted">No saved missions yet.</p>`;
-  document.querySelectorAll(".mission-row").forEach((button) => {
+  [$("missionList"), $("homeMissionList")].filter(Boolean).forEach((target) => {
+    target.innerHTML = missionRows;
+  });
+  document.querySelectorAll("#missionList [data-mission-id], #homeMissionList [data-mission-id]").forEach((button) => {
     button.addEventListener("click", async () => {
       const mission = await api(`/api/missions/${encodeURIComponent(button.dataset.missionId)}`);
-      if (mission.ok) renderMission(mission.mission);
+      if (mission.ok) {
+        renderMission(mission.mission);
+        showView("executive");
+        activateSidebarPanel("missions");
+        await loadExecutiveViewByMission(button.dataset.missionId);
+      }
     });
   });
 }
@@ -191,7 +202,7 @@ function renderExecutiveDashboard(data) {
       `<div class="executive-card wide-note"><span>Agent Runtime</span><strong>${escapeHtml(data.agent_status_note)}</strong></div>`
     );
   }
-  $("executiveCommands").innerHTML = (data.commands || []).map((command) => `
+  $("executiveCommands").innerHTML = (data.commands || []).slice(0, 5).map((command) => `
     <button class="mission-row executive-command-row" type="button" data-command-id="${escapeHtml(command.id)}">
       <span>${escapeHtml(command.status || "unknown")}</span>
       <strong>${escapeHtml(command.user_goal || command.id)}</strong>
@@ -217,20 +228,10 @@ function renderExecutiveCommand(command) {
   state.currentExecutiveCommand = command;
   const missionId = command.mission_id || command.mission?.id || "Not Connected";
   $("executiveCurrent").innerHTML = `
-    <div class="metric"><span>ID</span><strong>${escapeHtml(command.id)}</strong></div>
-    <div class="metric"><span>Status</span><strong>${escapeHtml(command.status)}</strong></div>
-    <div class="metric"><span>Mission</span><strong>${escapeHtml(missionId)}</strong></div>
-    <div class="metric"><span>Approval Needed</span><strong>${command.approvals_required ? "Yes" : "No"}</strong></div>
-    <div class="metric"><span>Memory Path</span><strong>${escapeHtml(command.memory_path || "Not saved")}</strong></div>
-    <p class="muted">${escapeHtml(command.report || command.user_goal || "")}</p>
-    <div class="ceo-loop compact-loop">
-      ${(command.loop || []).map((item, index) => `
-        <div class="loop-step">
-          <span>${index + 1}</span>
-          <strong>${escapeHtml(item.stage || "step")}</strong>
-          <small>${escapeHtml(item.status || "")}</small>
-        </div>
-      `).join("")}
+    <div class="mission-reference">
+      <span>Command ${escapeHtml(command.id)}</span>
+      <strong>Mission ${escapeHtml(missionId)}</strong>
+      <small>${escapeHtml(command.report || command.user_goal || "")}</small>
     </div>
   `;
   renderWorkspaceResult(command);
@@ -258,6 +259,13 @@ async function loadExecutiveView(commandId = null) {
   if (!data.ok) return;
   renderExecutiveView(data.executive || {});
   startExecutiveEventStream(commandId, data.mission_id || null);
+}
+
+async function loadExecutiveViewByMission(missionId) {
+  const data = await api(`/api/executive/view?mission_id=${encodeURIComponent(missionId)}`);
+  if (!data.ok) return;
+  renderExecutiveView(data.executive || {});
+  startExecutiveEventStream(null, missionId);
 }
 
 function startExecutiveEventStream(commandId, missionId) {
@@ -301,12 +309,109 @@ function renderExecutiveView(executive) {
       : "Not used"
     : model.status === "NOT_RECORDED" ? `Unknown · ${model.fallback_reason}` : "Not applicable";
   $("executiveHeaderVerification").textContent = executive.verification_state || "Unknown";
+  renderAlphaMission(executive);
   announceExecutiveViewState(executive);
   renderMissionTimeline(executive.timeline || []);
   renderResearchOffice(executive.research_office || {});
   renderCapabilityOffice(executive.capability_office || {});
   renderRecommendationPanel(executive.recommendations || []);
   renderEngineeringOffice(executive.engineering_office || {});
+  renderMissionProgress(executive.runtime_activity || []);
+  renderArtifacts(executive);
+  renderContextPanel(executive);
+}
+
+function renderAlphaMission(executive) {
+  const mission = executive.current_mission || {};
+  const timeline = executive.timeline || [];
+  const blockers = executive.blockers || [];
+  const memory = executive.memory_activity || [];
+  const stateLabel = String(executive.mission_state || "idle");
+  const normalizedState = stateLabel.toUpperCase();
+  const latestEvent = timeline[timeline.length - 1] || {};
+  const evidenceReferences = new Set(
+    timeline.map((event) => event.evidence_reference).filter(Boolean),
+  );
+  memory.forEach((record) => {
+    const reference = record.path || record.record_id;
+    if (reference) evidenceReferences.add(reference);
+  });
+  const approvalWaiting = normalizedState.includes("APPROVAL") || normalizedState.includes("WAITING");
+  const latestMemory = memory[memory.length - 1] || {};
+
+  $("alphaMissionObjective").textContent = mission.user_goal || "Ready for executive intent";
+  $("alphaMissionState").textContent = stateLabel.replace(/_/g, " ");
+  $("alphaMissionState").dataset.state = normalizedState.toLowerCase();
+  $("alphaMissionPhase").textContent = latestEvent.phase || phaseForMissionState(normalizedState);
+  $("alphaActiveOffice").textContent = officeForPhase(latestEvent.phase || normalizedState);
+  $("alphaAttention").textContent = approvalWaiting
+    ? "Approval required"
+    : blockers.length
+      ? `${blockers.length} blocker${blockers.length === 1 ? "" : "s"}`
+      : "None";
+  $("alphaEvidenceCount").textContent = `${evidenceReferences.size} record${evidenceReferences.size === 1 ? "" : "s"}`;
+  $("alphaFlintState").textContent = latestMemory.source_event
+    ? latestMemory.source_event.replace(/\./g, " ")
+    : mission.memory_reference
+      ? "Mission memory saved"
+      : "No trusted memory recorded";
+  $("alphaFlintReference").textContent = latestMemory.path || latestMemory.record_id || mission.memory_reference || "No evidence reference.";
+
+  const presence = alphaPresenceForMission(executive);
+  setAlphaPresence(presence.label, presence.message, presence.tone, presence.source);
+}
+
+function phaseForMissionState(stateLabel) {
+  if (stateLabel.includes("RESOLVING")) return "Capability resolution";
+  if (stateLabel.includes("EXECUT")) return "Execution";
+  if (stateLabel.includes("VERIFY")) return "Verification";
+  if (stateLabel.includes("COMPLETE")) return "Result";
+  if (stateLabel.includes("WAIT") || stateLabel.includes("APPROVAL")) return "Decision";
+  if (stateLabel.includes("PLAN")) return "Planning";
+  return "Ready";
+}
+
+function officeForPhase(phase) {
+  const value = String(phase || "").toLowerCase();
+  if (value.includes("research")) return "Research";
+  if (value.includes("capabil")) return "Capability";
+  if (value.includes("engineer") || value.includes("execution")) return "Engineering";
+  if (value.includes("memory") || value.includes("flint")) return "Flint";
+  if (value.includes("verif") || value.includes("judge")) return "Verification";
+  return "Executive";
+}
+
+function alphaPresenceForMission(executive) {
+  const projection = executive.executive_presence || {};
+
+  if (projection.executive_state) {
+    return {
+      label: projection.executive_state,
+      message: projection.message || "Executive presence available.",
+      tone: String(projection.executive_state).toLowerCase(),
+      source: projection.source || "Executive Presence projection",
+    };
+  }
+  const mission = executive.current_mission || {};
+  const stateLabel = String(executive.mission_state || "idle").toUpperCase();
+  const verification = String(executive.verification_state || "unknown").toUpperCase();
+  const objective = mission.user_goal || "executive intent";
+  if (stateLabel.includes("WAIT") || stateLabel.includes("APPROVAL") || (executive.blockers || []).length) {
+    return { label: "Waiting", message: `A decision or dependency is required for ${objective}.`, tone: "waiting", source: "Executive View blocker or approval state" };
+  }
+  if (stateLabel.includes("FAIL") || verification === "FAILED") {
+    return { label: "Failed", message: `Execution stopped. Failure evidence is available for ${objective}.`, tone: "failed", source: "Executive View failure state" };
+  }
+  if (stateLabel.includes("COMPLETE") && verification === "VERIFIED") {
+    return { label: "Completed", message: "The verified result is ready.", tone: "completed", source: "Verified Executive response" };
+  }
+  if (["CREATED", "PLANNING", "RESOLVING_CAPABILITIES", "RECOVERING"].includes(stateLabel)) {
+    return { label: "Thinking", message: `Interpreting and planning ${objective}.`, tone: "thinking", source: "Persisted mission lifecycle state" };
+  }
+  if (["EXECUTING", "VERIFYING"].includes(stateLabel)) {
+    return { label: "Executing", message: stateLabel === "VERIFYING" ? "Checking execution evidence." : "Executing the selected capability path.", tone: "executing", source: "Persisted mission lifecycle state" };
+  }
+  return { label: "Idle", message: "Ready for executive intent.", tone: "idle", source: "Canonical command surface ready" };
 }
 
 function announceExecutiveViewState(executive) {
@@ -353,6 +458,154 @@ function renderMissionTimeline(events) {
       </small>
     </div>
   `).join("") || `<p class="muted">No persisted mission events recorded.</p>`;
+}
+
+function renderMissionProgress(steps) {
+  if (!$("missionProgressList")) return;
+  $("missionProgressList").innerHTML = steps.map((step, index) => `
+    <div class="progress-step ${streamClass(step.status)}">
+      <span>${index + 1}</span>
+      <div>
+        <strong>${escapeHtml(step.capability_id || step.step_type || "Runtime step")}</strong>
+        <small>${escapeHtml(step.runtime || "runtime not recorded")} · ${escapeHtml(step.status || "unknown")} · verification ${escapeHtml(step.verification_state || "not recorded")}</small>
+      </div>
+    </div>
+  `).join("") || `<p class="muted">No runtime steps recorded.</p>`;
+  renderContextMissionProgress(steps);
+}
+
+function renderContextMissionProgress(steps) {
+  if (!$("contextMissionProgress")) return;
+  const total = steps.length;
+  const finished = steps.filter((step) => {
+    const status = String(step.verification_state || step.status || "").toUpperCase();
+    return status.includes("VERIFIED") || status.includes("COMPLETE") || status.includes("SUCCESS");
+  }).length;
+  const percentage = total ? Math.round((finished / total) * 100) : 0;
+  $("contextMissionProgress").value = percentage;
+  $("contextMissionProgress").textContent = `${percentage}%`;
+  $("contextMissionProgressLabel").textContent = total
+    ? `${finished} of ${total} runtime steps complete`
+    : "No runtime steps";
+}
+
+function artifactReferences(executive) {
+  const references = new Map();
+  (executive.runtime_activity || []).forEach((step) => {
+    if (!step.evidence_reference) return;
+    references.set(step.evidence_reference, {
+      reference: step.evidence_reference,
+      label: step.capability_id || step.step_type || "Runtime evidence",
+      state: step.verification_state || step.status || "recorded",
+    });
+  });
+  (executive.timeline || []).forEach((event) => {
+    if (!event.evidence_reference) return;
+    references.set(event.evidence_reference, {
+      reference: event.evidence_reference,
+      label: event.source_event || event.phase || "Mission evidence",
+      state: event.status || "recorded",
+    });
+  });
+  return [...references.values()];
+}
+
+function renderArtifacts(executive) {
+  const artifacts = artifactReferences(executive);
+  const sidebarHtml = artifacts.slice(0, 12).map((artifact) => `
+    <div class="artifact-item" data-component="evidence-reference">
+      <span>${escapeHtml(artifact.state)}</span>
+      <strong>${escapeHtml(artifact.label)}</strong>
+      <small>${escapeHtml(artifact.reference)}</small>
+    </div>
+  `).join("") || `<p class="muted">No runtime artifacts recorded for the selected mission.</p>`;
+  if ($("sidebarArtifactList")) $("sidebarArtifactList").innerHTML = sidebarHtml;
+  if ($("contextArtifactList")) {
+    $("contextArtifactList").innerHTML = artifacts.slice(0, 5).map((artifact) => `
+      <div class="context-artifact-item" data-component="evidence-reference">
+        <span aria-hidden="true">◇</span>
+        <div><strong>${escapeHtml(artifact.label)}</strong><small>${escapeHtml(artifact.reference)}</small></div>
+      </div>
+    `).join("") || `<p class="muted">No verified artifacts recorded.</p>`;
+  }
+}
+
+function renderContextPanel(executive) {
+  const model = executive.model_truth || {};
+  const verification = String(executive.verification_state || "Not recorded");
+  const judgeStep = [...(executive.runtime_activity || [])].reverse().find((step) =>
+    step.capability_id === "judge.verify" || step.step_type === "judge"
+  );
+  $("contextVerification").textContent = verification;
+  $("contextVerification").dataset.state = verification.toLowerCase();
+  $("contextVerificationDetail").textContent = verification === "VERIFIED"
+    ? "Verification Contract accepted the recorded mission evidence."
+    : verification === "Not recorded"
+      ? "No selected mission verification."
+      : "Review the mission evidence and next action before relying on this result.";
+  $("contextJudge").textContent = judgeStep ? judgeStep.verification_state || judgeStep.status || "Recorded" : "Not invoked";
+  $("contextJudgeDetail").textContent = judgeStep
+    ? `${judgeStep.runtime || "runtime not recorded"} · evidence ${judgeStep.evidence_reference || "not recorded"}`
+    : "No Judge runtime step recorded.";
+  $("contextRuntimeModel").textContent = model.actual_model
+    ? `${model.requested_model || "not recorded"} → ${model.selected_model || "not recorded"} → ${model.actual_model}`
+    : "Not used";
+  $("contextModelFallback").textContent = model.actual_model
+    ? model.fallback
+      ? `Fallback used · ${model.fallback_reason || "reason not recorded"}`
+      : "Fallback not used."
+    : model.status === "NOT_RECORDED"
+      ? `Model identity not recorded · ${model.fallback_reason || "fallback unknown"}`
+      : "Fallback not applicable.";
+  renderContextMission(executive);
+  renderRecentActivity(executive.timeline || []);
+  renderExecutiveNotes(executive);
+}
+
+function renderContextMission(executive) {
+  const mission = executive.current_mission || {};
+  const missionState = String(executive.mission_state || "Idle");
+  const timeline = executive.timeline || [];
+  const latestEvent = timeline[timeline.length - 1] || {};
+  $("contextMissionHeading").textContent = mission.user_goal || "No active mission";
+  $("contextMissionState").textContent = missionState.replace(/_/g, " ");
+  $("contextMissionState").dataset.state = missionState.toLowerCase();
+  $("contextMissionPhase").textContent = latestEvent.phase || phaseForMissionState(missionState.toUpperCase());
+}
+
+function renderRecentActivity(events) {
+  if (!$("contextRecentActivity")) return;
+  $("contextRecentActivity").innerHTML = events.slice(-6).reverse().map((event) => `
+    <div class="context-activity-item ${streamClass(event.status)}">
+      <span aria-hidden="true"></span>
+      <div>
+        <strong>${escapeHtml(event.source_event || event.phase || "Runtime event")}</strong>
+        <small>${escapeHtml(formatEventTime(event.timestamp))}</small>
+      </div>
+    </div>
+  `).join("") || `<p class="muted">No mission activity recorded.</p>`;
+}
+
+function renderExecutiveNotes(executive) {
+  if (!$("contextExecutiveNotes")) return;
+  const blockers = executive.blockers || [];
+  const recommendations = executive.recommendations || [];
+  const notes = [
+    ...blockers.slice(0, 2).map((blocker) => ({
+      kind: "Blocker",
+      text: blocker.message || blocker.reason || blocker.dependency || formatOfficeValue(blocker),
+    })),
+    ...recommendations.slice(-2).reverse().map((recommendation) => ({
+      kind: recommendation.verification_state || "Recommendation",
+      text: recommendation.recommendation || recommendation.next_action || "",
+    })),
+  ].filter((note) => note.text);
+  $("contextExecutiveNotes").innerHTML = notes.map((note) => `
+    <div class="context-note">
+      <span>${escapeHtml(note.kind)}</span>
+      <p>${escapeHtml(truncateText(note.text, 260))}</p>
+    </div>
+  `).join("") || `<p class="muted">No recommendation or blocker recorded.</p>`;
 }
 
 function renderResearchOffice(office) {
@@ -458,17 +711,9 @@ function renderPresence(presence) {
   const events = presence.events || [];
   const stateLabel = current.state || "idle";
   const severity = current.severity || "info";
-  const coreClass = severity === "error"
-    ? "failure"
-    : severity === "warning"
-      ? "warning"
-      : ["mission_active", "planning", "executing", "runtime_active", "judging"].includes(stateLabel)
-        ? "mission"
-        : "idle";
-  $("presenceStateLabel").textContent = stateLabel.replace(/_/g, " ");
-  $("presenceCore").className = `presence-core ${coreClass}`;
   const latest = events[events.length - 1] || {};
-  $("presenceMessage").textContent = latest.message || "No presence event recorded yet.";
+  const presentation = alphaPresenceForRuntimeState(stateLabel, severity, latest.message);
+  setAlphaPresence(presentation.label, presentation.message, presentation.tone, latest.event_type || current.last_event_type || "Presence Engine snapshot");
   $("presenceEvents").innerHTML = events.slice(-8).reverse().map((event) => `
     <div class="presence-event ${escapeHtml(event.severity || "info")}">
       <span>${escapeHtml(event.source || "system")}</span>
@@ -478,9 +723,54 @@ function renderPresence(presence) {
   `).join("") || `<p class="muted">No presence events available.</p>`;
 }
 
+function alphaPresenceForRuntimeState(stateLabel, severity, message) {
+  const value = String(stateLabel || "idle").toLowerCase();
+  const verification = String(state.executiveView?.verification_state || "unknown").toUpperCase();
+  if (severity === "error" || value.includes("fail") || value.includes("disconnect")) {
+    return { label: "Failed", message: message || "Execution stopped; review the recorded failure.", tone: "failed" };
+  }
+  if (severity === "warning" || value.includes("wait") || value.includes("approval") || value.includes("block")) {
+    return { label: "Waiting", message: message || "Fusion is waiting for a decision or dependency.", tone: "waiting" };
+  }
+  if (value.includes("listen")) {
+    return { label: "Listening", message: message || "Fusion is receiving input.", tone: "listening" };
+  }
+  if ((value.includes("respond") || value.includes("complete")) && verification === "VERIFIED") {
+    return { label: "Completed", message: message || "A verified result is ready.", tone: "completed" };
+  }
+  if (value.includes("complete")) {
+    return { label: "Executing", message: "Runtime finished; verification is still pending.", tone: "executing" };
+  }
+  if (value.includes("execut") || value.includes("runtime") || value.includes("judg") || value.includes("verif") || value.includes("research")) {
+    return { label: "Executing", message: message || "Fusion is executing the current mission.", tone: "executing" };
+  }
+  if (value.includes("understand") || value.includes("plan") || value.includes("receiv")) {
+    return { label: "Thinking", message: message || "Fusion is interpreting the command.", tone: "thinking" };
+  }
+  return { label: "Idle", message: message || "Ready for executive intent.", tone: "idle" };
+}
+
+function setAlphaPresence(label, message, tone, source) {
+  if (!$("presenceCore")) return;
+  $("presenceStateLabel").textContent = label;
+  $("presenceCore").className = `presence-orb ${tone}`;
+  $("presenceCore").dataset.state = tone;
+  $("presenceCore").dataset.evidenceSource = source || "not recorded";
+  $("presenceMessage").textContent = message;
+}
+
 async function loadSystemHealth() {
   if (!$("systemHealthSummary")) return;
   const data = await api("/api/system/health");
+  if ($("contextDiagnostics")) {
+    $("contextDiagnostics").textContent = data.ok ? "Healthy" : "Degraded";
+    if ($("contextPanelState")) $("contextPanelState").textContent = data.ok ? "Live runtime" : "Runtime degraded";
+    $("contextDiagnosticsDetail").textContent = [
+      data.router_status,
+      data.execution_engine_status,
+      data.seat_assignment_status,
+    ].filter(Boolean).join(" · ") || "No current diagnostic detail.";
+  }
   if (!data.ok) {
     $("systemHealthSummary").innerHTML = `<p class="muted">${escapeHtml(data.message || "System health unavailable.")}</p>`;
     return;
@@ -722,16 +1012,38 @@ function fusionDeskMessage(data) {
 
 document.querySelectorAll(".nav").forEach((button) => {
   button.addEventListener("click", () => {
-    showView(button.dataset.view);
+    showView(button.dataset.view, button);
+    if (button.dataset.view === "executive" && button.dataset.homePanel) {
+      activateSidebarPanel(button.dataset.homePanel, button);
+    }
     if (button.dataset.view === "settings") loadDiagnosticsSettings();
   });
 });
 
-function showView(view) {
+function showView(view, activeButton = null) {
   document.querySelectorAll(".nav, .view").forEach((el) => el.classList.remove("active"));
-  const button = document.querySelector(`.nav[data-view="${CSS.escape(view)}"]`);
+  const button = activeButton || document.querySelector(`.nav[data-view="${CSS.escape(view)}"]`);
   if (button) button.classList.add("active");
   if ($(view)) $(view).classList.add("active");
+}
+
+function activateSidebarPanel(panelName, activeButton = null) {
+  state.activeSidebarPanel = panelName;
+  document.querySelectorAll("[data-sidebar-panel]").forEach((panel) => {
+    const active = panel.dataset.sidebarPanel === panelName;
+    panel.hidden = !active;
+    panel.classList.toggle("active", active);
+  });
+  if (activeButton) {
+    document.querySelectorAll(".primary-navigation .nav").forEach((button) => button.classList.remove("active"));
+    activeButton.classList.add("active");
+  } else {
+    const button = document.querySelector(`.primary-navigation .nav[data-home-panel="${CSS.escape(panelName)}"]`);
+    if (button) {
+      document.querySelectorAll(".primary-navigation .nav").forEach((item) => item.classList.remove("active"));
+      button.classList.add("active");
+    }
+  }
 }
 
 $("refreshBtn").addEventListener("click", refresh);
@@ -787,18 +1099,31 @@ $("tradeReviewForm").addEventListener("submit", async (event) => {
 $("executiveForm").addEventListener("submit", async (event) => {
   event.preventDefault();
   const userGoal = $("executiveGoal").value.trim();
+  const submitButton = event.currentTarget.querySelector('button[type="submit"]');
   if (!userGoal) {
     toast("Add an executive outcome first.");
     return;
   }
   $("executiveCurrent").innerHTML = `<p class="muted">Executive Command Center is running the CEO loop...</p>`;
+  setAlphaPresence("Thinking", "Interpreting the executive intent.", "thinking", "Executive command submission");
+  submitButton.disabled = true;
+  submitButton.setAttribute("aria-label", "Mission active");
   announceExecutive("Executive command received. Mission planning has started.", { key: `submitted:${userGoal}` });
-  const data = await api("/api/executive/commands", {
-    method: "POST",
-    body: JSON.stringify({ user_goal: userGoal }),
-  });
+  let data;
+  try {
+    data = await api("/api/executive/commands", {
+      method: "POST",
+      body: JSON.stringify({ user_goal: userGoal }),
+    });
+  } catch (error) {
+    data = { ok: false, message: error.message || "The Executive service could not be reached." };
+  } finally {
+    submitButton.disabled = false;
+    submitButton.setAttribute("aria-label", "Execute executive mission");
+  }
   if (!data.ok) {
     $("executiveCurrent").innerHTML = `<p class="muted">Error: ${escapeHtml(data.message || "Executive command failed.")}</p>`;
+    setAlphaPresence("Failed", data.message || "Execution stopped; review the failure.", "failed", "Executive command failure");
     announceExecutive(`Executive command failed. ${data.message || "Failure evidence was not returned."}`, {
       urgent: true,
       key: `submit-failed:${userGoal}:${data.message || ""}`,
@@ -809,5 +1134,17 @@ $("executiveForm").addEventListener("submit", async (event) => {
   if (data.executive) renderExecutiveView(data.executive);
   $("executiveGoal").value = "";
   await Promise.allSettled([loadExecutiveDashboard(), loadMissions(), loadPresence()]);
+});
+
+$("executiveGoal").addEventListener("focus", () => {
+  if (!state.currentExecutiveCommand) {
+    setAlphaPresence("Listening", "Command field active. Audio capture is not enabled.", "listening", "Canonical text command focus");
+  }
+});
+
+$("executiveGoal").addEventListener("blur", () => {
+  if (!state.currentExecutiveCommand && !$("executiveGoal").value.trim()) {
+    setAlphaPresence("Idle", "Ready for executive intent.", "idle", "Canonical command surface ready");
+  }
 });
 refresh();
