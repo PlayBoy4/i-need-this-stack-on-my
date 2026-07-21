@@ -6,6 +6,8 @@ import json
 from dataclasses import asdict, dataclass, field
 from typing import Any, Mapping, Sequence
 
+from fusiondesk.core.executive_presence import executive_snapshot
+from fusiondesk.core.presence_engine import PresenceState
 
 @dataclass(frozen=True)
 class VoiceCommandContract:
@@ -60,7 +62,7 @@ class EngineeringOfficeState:
 
 
 @dataclass(frozen=True)
-class ExecutiveState:
+class ExecutiveState:   
     current_mission: Mapping[str, Any] | None
     mission_state: str
     active_capabilities: Sequence[Mapping[str, Any]]
@@ -70,6 +72,9 @@ class ExecutiveState:
     recommendations: Sequence[Mapping[str, Any]]
     engineering_tickets: Sequence[Mapping[str, Any]]
     blockers: Sequence[Mapping[str, Any]]
+
+    executive_presence: Mapping[str, Any] = field(default_factory=dict)
+
     timeline: Sequence[Mapping[str, Any]] = ()
     research_office: Mapping[str, Any] = field(default_factory=dict)
     capability_office: Mapping[str, Any] = field(default_factory=dict)
@@ -107,15 +112,25 @@ class ExecutiveView:
         verification_state = self._verification_state(mission_data)
         recommendations = self._recommendations(mission_data, engineering, verification_state)
         engineering_tickets = [engineering.to_dict()] if engineering.detected_issue else []
+        presence = PresenceState(
+            state=str(
+                mission_data.get("current_state")
+                or mission_data.get("state")
+                or "idle"
+            )
+        )
 
+        presence_projection = executive_snapshot(presence)
+        
         return ExecutiveState(
             current_mission=self._mission_summary(mission_data) if mission_data else None,
             mission_state=str(mission_data.get("current_state") or mission_data.get("status") or "idle"),
             active_capabilities=list(capability.resolved_capability),
             runtime_activity=self._runtime_activity(mission_data),
             verification_state=verification_state,
-            memory_activity=self._memory_activity(mission_data),
-            recommendations=recommendations,
+            executive_presence=presence_projection,
+	    memory_activity=self._memory_activity(mission_data),           
+	    recommendations=recommendations,
             engineering_tickets=engineering_tickets,
             blockers=self._blockers(mission_data, capability),
             timeline=timeline,
@@ -451,63 +466,75 @@ class ExecutiveView:
     def _model_truth(self, mission: Mapping[str, Any]) -> dict[str, Any]:
         execution = mission.get("execution") if isinstance(mission.get("execution"), Mapping) else {}
         proof = mission.get("proof") if isinstance(mission.get("proof"), Mapping) else {}
-        attempts = [item for item in execution.get("attempts") or [] if isinstance(item, Mapping)]
-        actual_model = (
-            execution.get("judge_model_used")
-            or proof.get("judge_model_used")
-            or execution.get("draft_model_used")
-            or proof.get("draft_model_used")
-            or execution.get("model")
-            or (attempts[-1].get("model") if attempts else None)
-        )
-        requested_model = (
-            execution.get("judge_model_requested")
-            or proof.get("judge_model_requested")
-            or execution.get("draft_model_requested")
-            or proof.get("draft_model_requested")
-        )
-        selected_model = (
-            proof.get("judge_model_selected")
-            or proof.get("draft_model_selected")
-            or requested_model
-        )
-        fallback = bool(
-            execution.get("judge_fallback_used")
-            or proof.get("judge_fallback_used")
-            or execution.get("fallback_used")
-            or proof.get("draft_fallback_status")
-        )
-        fallback_reason = (
-            execution.get("judge_fallback_reason")
-            or proof.get("judge_fallback_reason")
-            or execution.get("draft_fallback_reason")
-            or proof.get("draft_fallback_reason")
-            or ""
-        )
+        worker = self._role_model_truth(execution, proof, "draft")
+        judge = self._role_model_truth(execution, proof, "judge")
         model_steps = [
             step
             for step in self._runtime_steps(mission)
             if str(step.get("runtime") or "") == "openrouter"
             or str(step.get("step_type") or "") in {"model_call", "judge"}
         ]
-        if actual_model:
-            truth_status = "RECORDED"
+        primary = worker if any(worker.get(key) for key in ("requested_model", "selected_model", "actual_model")) else judge
+        if primary.get("actual_model"):
+            truth_status = "RECORDED" if primary.get("provider") else "PARTIALLY_RECORDED"
         elif model_steps:
             truth_status = "NOT_RECORDED"
-            fallback_reason = fallback_reason or (
+            primary["fallback_reason"] = primary.get("fallback_reason") or (
                 "Model runtime was reached, but requested, selected, and actual model IDs were not persisted before it failed."
             )
         else:
             truth_status = "NOT_APPLICABLE"
-            fallback_reason = fallback_reason or "No model runtime was invoked for this mission."
+            primary["fallback_reason"] = primary.get("fallback_reason") or "No model runtime was invoked for this mission."
         return {
-            "requested_model": requested_model,
-            "selected_model": selected_model,
-            "actual_model": actual_model,
-            "fallback": fallback,
-            "fallback_reason": fallback_reason,
+            **primary,
+            "role": "worker" if primary is worker else "judge",
+            "judge": judge,
+            "judge_independent": execution.get("judge_independent")
+            if "judge_independent" in execution
+            else proof.get("judge_independent"),
+            "judge_independence_reason": execution.get("judge_independence_reason")
+            or proof.get("judge_independence_reason")
+            or "",
             "status": truth_status,
             "source": "mission.execution + mission.proof" if execution or proof else None,
+        }
+
+    @staticmethod
+    def _role_model_truth(
+        execution: Mapping[str, Any],
+        proof: Mapping[str, Any],
+        role: str,
+    ) -> dict[str, Any]:
+        prefix = "draft" if role == "draft" else "judge"
+        requested = execution.get(f"{prefix}_model_requested") or proof.get(f"{prefix}_model_requested")
+        selected = execution.get(f"{prefix}_model_selected") or proof.get(f"{prefix}_model_selected")
+        actual = execution.get(f"{prefix}_model_used") or proof.get(f"{prefix}_model_used")
+        provider = execution.get(f"{prefix}_provider") or proof.get(f"{prefix}_provider")
+        health_state = execution.get(f"{prefix}_health_state") or proof.get(f"{prefix}_health_state")
+        fallback_key = "draft_fallback_used" if role == "draft" else "judge_fallback_used"
+        proof_fallback_key = "draft_fallback_status" if role == "draft" else "judge_fallback_used"
+        fallback = bool(execution.get(fallback_key) or proof.get(proof_fallback_key))
+        fallback_reason = execution.get(f"{prefix}_fallback_reason") or proof.get(f"{prefix}_fallback_reason") or ""
+        substitution_type = (
+            execution.get(f"{prefix}_substitution_type")
+            or proof.get(f"{prefix}_substitution_type")
+            or ("fallback" if fallback else "none")
+        )
+        substitution_reason = (
+            execution.get(f"{prefix}_substitution_reason")
+            or proof.get(f"{prefix}_substitution_reason")
+            or fallback_reason
+        )
+        return {
+            "requested_model": requested,
+            "selected_model": selected,
+            "actual_model": actual,
+            "provider": provider,
+            "health_state": health_state,
+            "fallback": fallback,
+            "fallback_reason": fallback_reason,
+            "substitution_type": substitution_type,
+            "substitution_reason": substitution_reason,
         }
 
     @staticmethod
