@@ -72,10 +72,23 @@ def mission_fixture(*, verified=True):
         },
         "execution": {
             "draft_model_requested": "openai/gpt-4o-mini",
+            "draft_model_selected": "openai/gpt-4o-mini",
             "draft_model_used": "openai/gpt-4o-mini",
+            "draft_provider": "openrouter",
+            "draft_health_state": "healthy",
+            "draft_fallback_used": False,
+            "draft_substitution_type": "none",
+            "draft_substitution_reason": "",
             "judge_model_requested": "anthropic/claude-fable-5",
+            "judge_model_selected": "anthropic/claude-fable-5",
             "judge_model_used": "anthropic/claude-fable-5",
+            "judge_provider": "openrouter",
+            "judge_health_state": "healthy",
             "judge_fallback_used": False,
+            "judge_substitution_type": "none",
+            "judge_substitution_reason": "",
+            "judge_independent": True,
+            "judge_independence_reason": "Judge used Fable independently from the worker.",
             "runtime_steps": [
                 {
                     "step_id": "step-01",
@@ -171,11 +184,29 @@ def test_executive_state_generation_uses_runtime_records():
     assert state["verification_state"] == "VERIFIED"
     assert state["system_health"]["ok"] is True
     assert state["model_truth"] == {
-        "requested_model": "anthropic/claude-fable-5",
-        "selected_model": "anthropic/claude-fable-5",
-        "actual_model": "anthropic/claude-fable-5",
+        "requested_model": "openai/gpt-4o-mini",
+        "selected_model": "openai/gpt-4o-mini",
+        "actual_model": "openai/gpt-4o-mini",
+        "provider": "openrouter",
+        "health_state": "healthy",
         "fallback": False,
         "fallback_reason": "",
+        "substitution_type": "none",
+        "substitution_reason": "",
+        "role": "worker",
+        "judge": {
+            "requested_model": "anthropic/claude-fable-5",
+            "selected_model": "anthropic/claude-fable-5",
+            "actual_model": "anthropic/claude-fable-5",
+            "provider": "openrouter",
+            "health_state": "healthy",
+            "fallback": False,
+            "fallback_reason": "",
+            "substitution_type": "none",
+            "substitution_reason": "",
+        },
+        "judge_independent": True,
+        "judge_independence_reason": "Judge used Fable independently from the worker.",
         "status": "RECORDED",
         "source": "mission.execution + mission.proof",
     }
@@ -192,10 +223,9 @@ def test_failed_model_runtime_reports_missing_model_truth_without_guessing():
             "error": "OpenRouter HTTP 402",
         }
     ]
-    mission["execution"].pop("judge_model_requested")
-    mission["execution"].pop("judge_model_used")
-    mission["execution"].pop("draft_model_requested")
-    mission["execution"].pop("draft_model_used")
+    for key in list(mission["execution"]):
+        if key.startswith("judge_") or key.startswith("draft_"):
+            mission["execution"].pop(key)
     mission["proof"] = {}
 
     truth = ExecutiveView().build(mission=mission).model_truth
@@ -206,6 +236,32 @@ def test_failed_model_runtime_reports_missing_model_truth_without_guessing():
     assert truth["fallback"] is False
     assert truth["status"] == "NOT_RECORDED"
     assert "not persisted" in truth["fallback_reason"]
+
+
+def test_executive_view_does_not_merge_worker_selection_with_judge_actual_model():
+    mission = mission_fixture()
+    mission["execution"].update(
+        {
+            "draft_model_requested": "claude-sonnet",
+            "draft_model_selected": "anthropic/claude-sonnet-5",
+            "draft_model_used": "anthropic/claude-sonnet-5",
+            "draft_provider": "openrouter",
+            "draft_substitution_type": "provider_normalization",
+            "draft_substitution_reason": "Internal seat normalized to provider model.",
+            "judge_model_requested": "claude-fable-5",
+            "judge_model_selected": "anthropic/claude-fable-5",
+            "judge_model_used": "anthropic/claude-fable-5",
+            "judge_provider": "openrouter",
+        }
+    )
+
+    truth = ExecutiveView().build(mission=mission).model_truth
+
+    assert truth["requested_model"] == "claude-sonnet"
+    assert truth["selected_model"] == "anthropic/claude-sonnet-5"
+    assert truth["actual_model"] == "anthropic/claude-sonnet-5"
+    assert truth["fallback"] is False
+    assert truth["judge"]["actual_model"] == "anthropic/claude-fable-5"
 
 
 def test_mission_timeline_preserves_timestamp_source_and_evidence():

@@ -217,7 +217,7 @@ def test_memory_context_contains_recap_facts_and_tool_state(monkeypatch):
     assert context["tool_state"]["internet_access"] == "inactive for this response"
 
 
-def test_frontend_surfaces_context_recap_and_trademaster_tab():
+def test_frontend_surfaces_context_recap_and_requested_executive_navigation():
     app = Path("dashboard/static/app.js").read_text()
     html = Path("dashboard/static/index.html").read_text()
 
@@ -225,8 +225,10 @@ def test_frontend_surfaces_context_recap_and_trademaster_tab():
     assert "Executive Recommendation" in html
     assert "/api/trademaster/status" in app
     assert "/api/capabilities" in app
-    assert 'data-view="trademaster"' in html
-    assert 'data-view="research"' in html
+    assert ">Conversation history<" in html
+    assert ">Active Missions<" in html
+    assert ">Skills<" in html
+    assert ">Artifacts<" in html
 
 
 def test_command_center_is_primary_interface():
@@ -235,11 +237,12 @@ def test_command_center_is_primary_interface():
 
     assert "<title>FusionDesk Command Center</title>" in html
     assert 'data-view="chat"' not in html
-    assert 'data-view="engineering"' in html
-    assert 'data-view="research"' in html
+    assert 'data-home-panel="conversation"' in html
+    assert 'data-home-panel="missions"' in html
+    assert 'data-home-panel="artifacts"' in html
     assert 'data-view="memory"' in html
-    assert 'data-view="runtime"' in html
     assert 'data-view="operations"' in html
+    assert 'data-view="settings"' in html
     assert 'id="executiveForm"' in html
     assert 'id="missionForm"' not in html
     assert 'api("/api/executive/commands"' in app

@@ -38,3 +38,51 @@ def test_diagnostics_contract_is_not_primary():
     result = validate_component_contracts()
     assert result["diagnostics_primary"] is False
     assert all(not (item.primary and item.diagnostics) for item in COMPONENT_CONTRACTS)
+
+
+def test_executive_home_keeps_one_command_horizon_and_evidence_driven_presence():
+    html = __import__("pathlib").Path("dashboard/static/index.html").read_text()
+    script = __import__("pathlib").Path("dashboard/static/app.js").read_text()
+
+    assert html.count('id="executiveForm"') == 1
+    assert 'class="command-horizon"' in html
+    assert 'aria-label="Fusion navigation"' in html
+    assert 'id="alphaMissionObjective"' in html
+    assert 'id="alphaEvidenceCount"' in html
+    assert 'id="presenceCore" class="presence-orb idle"' in html
+    assert "presence-glyph" not in html
+    assert "alphaPresenceForMission" in script
+    assert "setAlphaPresence(\"Thinking\"" in script
+    assert 'verification === "VERIFIED"' in script
+    assert {"idle", "listening", "thinking", "executing", "waiting", "completed", "failed"} <= {
+        tone
+        for tone in ("idle", "listening", "thinking", "executing", "waiting", "completed", "failed")
+        if f'tone: "{tone}"' in script or f'"{tone}", "{tone}"' in script
+    }
+    assert {"ready", "receiving", "understanding", "working", "waiting", "responding", "failed", "disconnected"} <= {
+        state
+        for contract in COMPONENT_CONTRACTS
+        if contract.component_id == "presence_surface"
+        for state in contract.permitted_states
+    }
+
+
+def test_executive_home_has_requested_live_navigation_and_context_surfaces():
+    html = __import__("pathlib").Path("dashboard/static/index.html").read_text()
+    script = __import__("pathlib").Path("dashboard/static/app.js").read_text()
+
+    for label in ("Conversation history", "Active Missions", "Skills", "Memory", "Artifacts", "Settings"):
+        assert f">{label}<" in html
+    for element_id in (
+        "missionProgressList", "sidebarArtifactList", "alphaFlintState", "contextVerification",
+        "contextJudge", "contextRuntimeModel", "contextDiagnostics",
+    ):
+        assert f'id="{element_id}"' in html
+    for endpoint in (
+        "/api/executive", "/api/executive/view", "/api/executive/events", "/api/presence",
+        "/api/missions", "/api/capabilities", "/api/system/health",
+    ):
+        assert endpoint in script
+    assert "renderMissionProgress" in script
+    assert "renderArtifacts" in script
+    assert "renderContextPanel" in script

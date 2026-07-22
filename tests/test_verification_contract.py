@@ -68,6 +68,8 @@ def test_model_truth_records_requested_selected_actual_and_fallback():
         "proof": {
             "ok": True,
             "execution": {
+                "connector": "openrouter",
+                "health_state": "healthy",
                 "model": "openai/gpt-4o",
                 "fallback_used": True,
                 "attempts": [
@@ -94,8 +96,48 @@ def test_model_truth_records_requested_selected_actual_and_fallback():
         "requested_model": "claude-fable-5",
         "selected_model": "anthropic/claude-fable-5",
         "actual_model": "openai/gpt-4o",
+        "provider": "openrouter",
+        "health_state": "healthy",
         "fallback": True,
         "fallback_reason": "anthropic/claude-fable-5: provider unavailable",
+        "substitution_type": "fallback",
+        "substitution_reason": "anthropic/claude-fable-5: provider unavailable",
+    }
+
+
+def test_model_verification_rejects_unclassified_selected_actual_mismatch():
+    contract = VerificationContract()
+    execution = {
+        "status": "completed",
+        "output": "answer",
+        "proof": {
+            "ok": True,
+            "execution": {
+                "connector": "openrouter",
+                "requested_model": "claude-sonnet",
+                "selected_model": "anthropic/claude-sonnet-5",
+                "actual_model": "anthropic/claude-fable-5",
+                "model": "anthropic/claude-fable-5",
+                "fallback_used": False,
+                "substitution_type": "none",
+                "substitution_reason": "",
+                "attempts": [{"model": "anthropic/claude-sonnet-5", "ok": True}],
+            },
+        },
+    }
+
+    request_data = contract.request_from_execution(
+        {"step_type": "model_call", "runtime": "openrouter", "inputs": {}},
+        execution,
+        mission={"id": "mission-unclassified"},
+        seat_plan={"seat_assignments": [{"seat": "planner", "model": "claude-sonnet"}]},
+    )
+    result = contract.verify(request_data)
+
+    assert result.state is VerificationState.FAILED
+    assert {reason.code for reason in result.failure_reasons} >= {
+        "model_substitution_unclassified",
+        "model_substitution_reason_missing",
     }
 
 

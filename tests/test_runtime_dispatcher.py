@@ -150,6 +150,28 @@ def test_model_runtime_ok_false_returns_failed_step(tmp_path):
     assert result["step_id"] == "step-01"
 
 
+def test_model_runtime_honors_the_step_seat_assignment(tmp_path):
+    router = FakeModelRouter()
+    dispatcher = RuntimeDispatcher(root=tmp_path, model_router=router)
+    model_step = step("model_call", {"prompt": "draft"})
+    model_step["assigned_seat"] = "builder"
+    seat_plan = {
+        "connectors": ["openrouter"],
+        "seat_assignments": [
+            {"seat": "planner", "model": "claude-sonnet", "reason": "plan"},
+            {"seat": "builder", "model": "gpt-4.1-mini", "reason": "build"},
+        ],
+    }
+
+    result = dispatcher.dispatch(model_step, mission={}, seat_plan=seat_plan)
+
+    routed_plan = router.calls[0]["seat_plan"]
+    assert result["status"] == "completed"
+    assert routed_plan["requested_model"] == "gpt-4.1-mini"
+    assert routed_plan["preferred_models"] == ["gpt-4.1-mini"]
+    assert routed_plan["seat_assignments"] == [seat_plan["seat_assignments"][1]]
+
+
 def test_runtime_requiring_file_command_does_not_fall_through_to_chat(tmp_path):
     router = FakeModelRouter()
     dispatcher = RuntimeDispatcher(root=tmp_path, model_router=router)

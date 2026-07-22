@@ -19,7 +19,7 @@ def test_coding_task_assignment():
     assert "github" in result["connectors"]
     assert "local_filesystem" in result["connectors"]
     assert "builder" in seats
-    assert seats["builder"] in {"claude-sonnet", "gpt-4.1"}
+    assert seats["builder"] in {"claude-sonnet", "gpt-4o"}
 
 
 def test_trading_task_assignment():
@@ -107,7 +107,7 @@ def test_cheapest_mode():
 
     models = {assignment["model"] for assignment in result["seat_assignments"]}
     assert result["estimated_cost_tier"] == "cheapest"
-    assert models <= {"claude-haiku", "gpt-4.1-mini", "deepseek-chat", "qwen-local"}
+    assert models <= {"gpt-4o-mini", "deepseek-chat"}
 
 
 def test_premium_mode():
@@ -157,16 +157,17 @@ def test_risk_checker_seat_prefers_deepseek():
     assert result["seat_assignments"][0]["model"] == "deepseek-chat"
 
 
-def test_missing_model_fallback():
+def test_unknown_model_is_not_faked_as_a_fallback():
     result = engine().assign(
         task="summarize this note",
         selected_skill="orchestration.solo",
         available_models=["unknown-local-model"],
     )
 
-    assert result["seat_assignments"][0]["model"] == "unknown-local-model"
+    assert result["seat_assignments"] == []
     assert result["confidence"] < 0.97
-    assert result["warnings"]
+    assert "unknown or ineligible" in " ".join(result["warnings"])
+    assert "No qualified model" in " ".join(result["warnings"])
 
 
 def test_unsupported_skill_fallback():
