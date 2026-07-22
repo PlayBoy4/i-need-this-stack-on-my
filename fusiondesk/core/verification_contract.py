@@ -389,12 +389,26 @@ class VerificationContract:
         truth_data = truth if isinstance(truth, Mapping) else {}
         failures: list[FailureReason] = []
         partial: list[FailureReason] = []
-        for key in ("requested_model", "selected_model", "actual_model", "fallback", "fallback_reason"):
+        for key in (
+            "requested_model",
+            "selected_model",
+            "actual_model",
+            "provider",
+            "health_state",
+            "fallback",
+            "fallback_reason",
+            "substitution_type",
+            "substitution_reason",
+        ):
             if key not in truth_data:
                 failures.append(FailureReason("model_truth_missing", f"Model truth field {key!r} is missing.", f"model_truth.{key}"))
         if not truth_data.get("selected_model") or not truth_data.get("actual_model"):
             failures.append(
                 FailureReason("model_identity_missing", "Selected and actual model identities are required.", "model_truth")
+            )
+        if not truth_data.get("provider"):
+            failures.append(
+                FailureReason("model_provider_missing", "Model provider/connector identity is required.", "model_truth.provider")
             )
         if not output.get("text"):
             failures.append(FailureReason("model_response_missing", "Model produced no response text.", "output.text"))
@@ -404,6 +418,33 @@ class VerificationContract:
             partial.append(
                 FailureReason("fallback_reason_missing", "A model fallback occurred without a recorded reason.", "model_truth.fallback_reason")
             )
+        selected = truth_data.get("selected_model")
+        actual = truth_data.get("actual_model")
+        if selected and actual and selected != actual:
+            if truth_data.get("substitution_type") not in {
+                "fallback",
+                "retry",
+                "manual_override",
+                "unavailable_model",
+                "policy_restriction",
+                "provider_normalization",
+                "alias_resolution",
+            }:
+                failures.append(
+                    FailureReason(
+                        "model_substitution_unclassified",
+                        "Actual model differs from selected model without an allowed substitution classification.",
+                        "model_truth.substitution_type",
+                    )
+                )
+            if not truth_data.get("substitution_reason"):
+                failures.append(
+                    FailureReason(
+                        "model_substitution_reason_missing",
+                        "Actual model differs from selected model without an exact reason.",
+                        "model_truth.substitution_reason",
+                    )
+                )
         if request.capability_used in {"model.compare", "judge.verify"} and not output.get("text"):
             failures.append(FailureReason("judge_result_missing", "Judge produced no verification result.", "output.text"))
         if failures:
@@ -719,7 +760,7 @@ class VerificationContract:
     ) -> dict[str, Any]:
         execution = proof.get("execution") if isinstance(proof.get("execution"), Mapping) else {}
         attempts = execution.get("attempts") if isinstance(execution.get("attempts"), Sequence) else []
-        selected_model = None
+        selected_model = execution.get("selected_model")
         failed_attempts: list[str] = []
         for attempt in attempts:
             if not isinstance(attempt, Mapping):
@@ -730,15 +771,36 @@ class VerificationContract:
             if attempt.get("ok") is False:
                 reason = attempt.get("error") or attempt.get("message") or "attempt failed"
                 failed_attempts.append(f"{model or 'unknown'}: {reason}")
-        actual_model = execution.get("model") or output.get("model")
+        actual_model = execution.get("actual_model") or execution.get("model") or output.get("model")
         fallback = bool(execution.get("fallback_used"))
-        fallback_reason = "; ".join(failed_attempts) if fallback else ""
+        fallback_reason = str(execution.get("fallback_reason") or ("; ".join(failed_attempts) if fallback else ""))
+        provider = execution.get("provider") or execution.get("connector")
+        health_state = execution.get("health_state")
+        substitution_type = execution.get("substitution_type")
+        substitution_reason = execution.get("substitution_reason")
+        if not substitution_type:
+            if fallback:
+                substitution_type = "fallback"
+                substitution_reason = substitution_reason or fallback_reason
+            elif requested_model and selected_model and requested_model != selected_model:
+                substitution_type = "alias_resolution"
+                substitution_reason = (
+                    substitution_reason
+                    or f"Registry alias {requested_model} resolved to provider model {selected_model}."
+                )
+            else:
+                substitution_type = "none"
+                substitution_reason = ""
         return {
             "requested_model": requested_model,
             "selected_model": selected_model or actual_model,
             "actual_model": actual_model,
+            "provider": provider,
+            "health_state": health_state,
             "fallback": fallback,
             "fallback_reason": fallback_reason,
+            "substitution_type": substitution_type,
+            "substitution_reason": substitution_reason or "",
         }
 
     @staticmethod

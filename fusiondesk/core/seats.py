@@ -63,10 +63,10 @@ SEAT_TRAITS = {
 SEAT_MODEL_PREFERENCES = {
     "planner": ["claude-sonnet"],
     "researcher": ["gemini-2.5-flash", "claude-sonnet"],
-    "builder": ["claude-sonnet", "gpt-4.1"],
-    "reviewer": ["gpt-4.1", "claude-sonnet"],
+    "builder": ["claude-sonnet", "gpt-4o"],
+    "reviewer": ["gpt-4o", "claude-sonnet"],
     "risk_checker": ["deepseek-chat"],
-    "clarity_writer": ["gpt-4.1", "claude-sonnet"],
+    "clarity_writer": ["gpt-4o", "claude-sonnet"],
     "evidence_checker": ["gemini-2.5-flash", "claude-sonnet"],
     "judge": ["claude-fable-5"],
 }
@@ -135,6 +135,7 @@ class SeatAssignmentEngine:
         connector_requirements: list[str] | None = None,
         cost_preference: str = "balanced",
         quality_preference: str = "balanced",
+        experimental_model_override: bool = False,
     ) -> dict[str, Any]:
         skill, skill_confidence, skill_warning = self._resolve_skill(task, selected_skill)
         selected_mode = self._resolve_mode(mode, skill)
@@ -142,7 +143,10 @@ class SeatAssignmentEngine:
         quality_mode = _normalize_preference(quality_preference)
         connectors = self._resolve_connectors(task, skill, connector_requirements)
         seats = self._resolve_seats(skill, selected_mode)
-        model_pool, unknown_model_count = self._resolve_models(available_models)
+        model_pool, unavailable_model_count = self._resolve_models(
+            available_models,
+            experimental_override=experimental_model_override,
+        )
         assignments = [
             self._assign_model_to_seat(
                 seat=seat,
@@ -153,12 +157,15 @@ class SeatAssignmentEngine:
                 quality_mode=quality_mode,
             )
             for seat in seats
+            if model_pool
         ]
         warnings = []
         if skill_warning:
             warnings.append(skill_warning)
-        if unknown_model_count:
-            warnings.append(f"{unknown_model_count} model(s) used fallback capability profiles")
+        if unavailable_model_count:
+            warnings.append(f"{unavailable_model_count} requested model(s) were unknown or ineligible")
+        if not model_pool:
+            warnings.append("No qualified model is eligible for seat assignment")
 
         confidence = self._confidence(
             skill_confidence=skill_confidence,
@@ -176,6 +183,7 @@ class SeatAssignmentEngine:
             "estimated_cost_tier": self._estimated_cost_tier(assignments, cost_mode),
             "confidence": confidence,
             "warnings": warnings,
+            "experimental_model_override": bool(experimental_model_override),
         }
 
     def _resolve_skill(
@@ -238,25 +246,28 @@ class SeatAssignmentEngine:
             seats = ["builder"]
         return seats[:limit]
 
-    def _resolve_models(self, available_models: list[str] | None) -> tuple[list[dict[str, Any]], int]:
+    def _resolve_models(
+        self,
+        available_models: list[str] | None,
+        *,
+        experimental_override: bool = False,
+    ) -> tuple[list[dict[str, Any]], int]:
         profiles = {profile["id"]: profile for profile in self.models.profiles}
+        executable_ids = self.models.executable_profile_ids(
+            experimental_override=experimental_override,
+        )
         if available_models is None:
-            executable_ids = self.models.executable_profile_ids()
             executable = [profile for model_id, profile in profiles.items() if model_id in executable_ids]
-            return executable or list(profiles.values()), 0
+            return executable, 0
 
         selected = []
-        unknown = 0
+        unavailable = 0
         for model_id in available_models:
-            if model_id in profiles:
+            if model_id in profiles and model_id in executable_ids:
                 selected.append(profiles[model_id])
             else:
-                selected.append(_fallback_model_profile(model_id))
-                unknown += 1
-        if not selected:
-            selected.append(_fallback_model_profile("fusiondesk-fallback-model"))
-            unknown += 1
-        return selected, unknown
+                unavailable += 1
+        return selected, unavailable
 
     def _assign_model_to_seat(
         self,

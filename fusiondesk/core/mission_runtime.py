@@ -17,6 +17,7 @@ from typing import Any
 
 from .capability_resolver import CapabilityResolver
 from .flint_retrieval import FlintRetrieval
+from .execution import resolve_executable_model
 from .mission_lifecycle import MissionLifecycle, MissionState
 from .mission_requirements import MissionRequirements, validate_compilation, validate_execution
 from .model_router import ModelRouter
@@ -248,6 +249,7 @@ class MissionRuntime:
             return self.seat_engine.assign(
                 task=mission["user_goal"],
                 connector_requirements=list(resolution.get("required_connectors") or []),
+                experimental_model_override=bool(mission.get("experimental_model_override")),
             )
         except Exception as exc:
             return self._fallback_seat_plan(mission, f"SeatAssignmentEngine failed: {exc}")
@@ -271,6 +273,7 @@ class MissionRuntime:
         draft_execution: dict[str, Any] | None = None
         judge_execution: dict[str, Any] | None = None
         primary_judge_execution: dict[str, Any] | None = None
+        judge_model = self._judge_model_for_mission(mission, seat_plan)
         judge_soft_fallback_used = False
         judge_warnings: list[str] = []
         for saved_step in workflow_steps:
@@ -321,8 +324,8 @@ class MissionRuntime:
                     self._event("runtime.called", f"Calling {step['runtime']} for {step['step_id']}.", step_id=step["step_id"])
                 )
                 if step["step_type"] == "judge":
-                    judge_model = self._judge_model_for_mission(mission, seat_plan)
-                    judge_plan = self._judge_plan(mission, seat_plan, judge_model)
+                    worker_model = self._actual_model(draft_execution or self._draft_from_steps(mission))
+                    judge_plan = self._judge_plan(mission, seat_plan, judge_model, worker_model=worker_model)
                     step["inputs"]["seat_plan"] = judge_plan
                     judge_context, judge_evidence = self._bounded_judge_context(
                         mission,
@@ -343,7 +346,13 @@ class MissionRuntime:
                         judge_soft_fallback_used = True
                         primary_model = (primary_judge_execution.get("execution") or {}).get("model") or judge_model
                         judge_warnings.append(f"Judge soft refusal detected from {primary_model}")
-                        fallback_judge_plan = self._judge_plan(mission, seat_plan, judge_model, include_primary=False)
+                        fallback_judge_plan = self._judge_plan(
+                            mission,
+                            seat_plan,
+                            judge_model,
+                            include_primary=False,
+                            worker_model=worker_model,
+                        )
                         fallback_step = {**step, "step_id": f"{step['step_id']}-fallback", "inputs": {**step["inputs"], "seat_plan": fallback_judge_plan}}
                         fallback_step["inputs"]["memory_context"] = {"recap": judge_context}
                         fallback_step["inputs"]["judge_evidence"] = judge_evidence
@@ -493,13 +502,22 @@ class MissionRuntime:
             primary_judge_details = primary_judge_execution.get("execution") or {}
             judge_details = judge_execution.get("execution") or {}
             draft_model_requested = self._draft_model_for_mission(mission, seat_plan)
-            draft_model_used = draft_details.get("model")
-            judge_model_used = judge_details.get("model")
-            judge_fallback_used = judge_soft_fallback_used or bool(judge_details.get("fallback_used")) or (
-                bool(judge_model_used) and judge_model_used != "anthropic/claude-fable-5"
-            )
+            draft_model_used = draft_details.get("actual_model") or draft_details.get("model")
+            judge_model_used = judge_details.get("actual_model") or judge_details.get("model")
+            judge_fallback_used = judge_soft_fallback_used or bool(judge_details.get("fallback_used"))
             draft_fallback_reason = self._model_fallback_reason(draft_details)
             judge_fallback_reason = "; ".join(judge_warnings) or self._model_fallback_reason(judge_details)
+            judge_independent = bool(draft_model_used and judge_model_used and draft_model_used != judge_model_used)
+            if not draft_model_used:
+                judge_independence_reason = "No worker model executed; Judge independence is not applicable."
+            elif judge_independent:
+                judge_independence_reason = (
+                    f"Judge used {judge_model_used}, independently from worker model {draft_model_used}."
+                )
+            else:
+                judge_independence_reason = (
+                    f"No independent eligible Judge completed; worker and Judge both used {judge_model_used or 'unknown'}."
+                )
             warnings = list(seat_plan.get("warnings") or []) + judge_warnings
             if judge_fallback_used:
                 warnings.append(f"Judge fallback used: {judge_model_used or 'unknown model'}")
@@ -521,11 +539,26 @@ class MissionRuntime:
                     + ([] if judge_execution is primary_judge_execution else judge_details.get("attempts", [])),
                     "fallback_used": bool(draft_details.get("fallback_used")) or judge_soft_fallback_used or bool(judge_details.get("fallback_used")),
                     "draft_model_requested": draft_model_requested,
+                    "draft_model_selected": draft_details.get("selected_model") or draft_model_used,
                     "draft_fallback_reason": draft_fallback_reason,
                     "judge_model_requested": judge_model,
                     "draft_model_used": draft_model_used,
+                    "draft_provider": draft_details.get("provider") or draft_details.get("connector"),
+                    "draft_health_state": draft_details.get("health_state"),
+                    "draft_fallback_used": bool(draft_details.get("fallback_used")),
+                    "draft_substitution_type": draft_details.get("substitution_type") or "none",
+                    "draft_substitution_reason": draft_details.get("substitution_reason") or "",
+                    "judge_model_selected": judge_details.get("selected_model") or judge_model_used,
                     "judge_model_used": judge_model_used,
+                    "judge_provider": judge_details.get("provider") or judge_details.get("connector"),
+                    "judge_health_state": judge_details.get("health_state"),
+                    "judge_substitution_type": judge_details.get("substitution_type") or (
+                        "fallback" if judge_fallback_used else "none"
+                    ),
+                    "judge_substitution_reason": judge_details.get("substitution_reason") or judge_fallback_reason,
                     "judge_enabled": True,
+                    "judge_independent": judge_independent,
+                    "judge_independence_reason": judge_independence_reason,
                     "judge_fallback_used": judge_fallback_used,
                     "judge_fallback_reason": judge_fallback_reason,
                     "judge_error": judge_execution.get("message") if not judge_execution.get("ok") else "",
@@ -2059,7 +2092,7 @@ class MissionRuntime:
         if seat == "TradeMaster":
             return str(seats.get("planner", {}).get("model_key") or "claude-sonnet")
         if seat == "Automation Lab":
-            return str(seats.get("builder", {}).get("model_key") or "gpt-4.1-mini")
+            return str(seats.get("builder", {}).get("model_key") or "gpt-4o-mini")
         return str(seats.get("planner", {}).get("model_key") or "claude-sonnet")
 
     def _load_seats(self) -> dict[str, Any]:
@@ -2345,16 +2378,26 @@ class MissionRuntime:
             "completed_steps": completed,
             "failed_steps": failed,
             "draft_model_requested": execution.get("draft_model_requested"),
-            "draft_model_selected": draft_truth.get("selected_model"),
+            "draft_model_selected": execution.get("draft_model_selected") or draft_truth.get("selected_model"),
             "draft_model_used": execution.get("draft_model_used"),
-            "draft_fallback_status": bool(draft_truth.get("fallback")),
+            "draft_provider": execution.get("draft_provider") or draft_truth.get("provider"),
+            "draft_health_state": execution.get("draft_health_state") or draft_truth.get("health_state"),
+            "draft_fallback_status": bool(execution.get("draft_fallback_used") or draft_truth.get("fallback")),
             "draft_fallback_reason": execution.get("draft_fallback_reason") or draft_truth.get("fallback_reason", ""),
+            "draft_substitution_type": execution.get("draft_substitution_type") or draft_truth.get("substitution_type"),
+            "draft_substitution_reason": execution.get("draft_substitution_reason") or draft_truth.get("substitution_reason", ""),
             "judge_requested": bool(execution.get("judge_enabled")),
             "judge_model_requested": execution.get("judge_model_requested"),
-            "judge_model_selected": judge_truth.get("selected_model"),
+            "judge_model_selected": execution.get("judge_model_selected") or judge_truth.get("selected_model"),
             "judge_model_used": execution.get("judge_model_used"),
+            "judge_provider": execution.get("judge_provider") or judge_truth.get("provider"),
+            "judge_health_state": execution.get("judge_health_state") or judge_truth.get("health_state"),
             "judge_fallback_used": bool(execution.get("judge_fallback_used")),
             "judge_fallback_reason": execution.get("judge_fallback_reason") or judge_truth.get("fallback_reason", ""),
+            "judge_substitution_type": execution.get("judge_substitution_type") or judge_truth.get("substitution_type"),
+            "judge_substitution_reason": execution.get("judge_substitution_reason") or judge_truth.get("substitution_reason", ""),
+            "judge_independent": execution.get("judge_independent"),
+            "judge_independence_reason": execution.get("judge_independence_reason"),
             "judge_error": execution.get("judge_error", ""),
             "output_file_path": output_path,
             "file_size": read_proof.get("bytes") or create_proof.get("bytes"),
@@ -2473,37 +2516,83 @@ class MissionRuntime:
         seat_plan: dict[str, Any],
         judge_model: str,
         include_primary: bool = True,
+        worker_model: str | None = None,
     ) -> dict[str, Any]:
+        experimental_override = bool(seat_plan.get("experimental_model_override"))
         connectors = list(seat_plan.get("connectors") or [])
         if "openrouter" not in connectors:
             connectors.append("openrouter")
-        preferred_models = [
+        candidates = [
             judge_model,
-            "gpt-4.1",
+            "gpt-4o",
             "gemini-2.5-flash",
             "deepseek-chat",
-            "gpt-4.1-mini",
+            "gpt-4o-mini",
         ]
         if not include_primary:
-            preferred_models = [model for model in preferred_models if model != judge_model]
+            candidates = [model for model in candidates if model != judge_model]
+        worker_provider_model = (
+            resolve_executable_model(worker_model, experimental_override=experimental_override)
+            if worker_model
+            else None
+        )
+        preferred_models = [
+            model
+            for model in candidates
+            if resolve_executable_model(model, experimental_override=experimental_override)
+            and resolve_executable_model(model, experimental_override=experimental_override) != worker_provider_model
+        ]
+        independent_available = bool(preferred_models)
+        if not preferred_models:
+            preferred_models = [
+                model
+                for model in candidates
+                if resolve_executable_model(model, experimental_override=experimental_override)
+            ]
+        selected_judge_model = preferred_models[0] if preferred_models else None
+        selection_overridden = selected_judge_model != judge_model
+        independence_reason = (
+            f"Judge candidate {selected_judge_model} is distinct from worker model {worker_model}."
+            if worker_model and independent_available
+            else "No independent eligible Judge model is available."
+            if worker_model
+            else "No worker model executed; Judge independence is not applicable."
+        )
         return {
             **seat_plan,
             "task": mission.get("user_goal"),
             "selected_skill": f"{seat_plan.get('selected_skill', 'mission')}.judge",
             "mode": "SOLO",
             "connectors": connectors,
+            "requested_model": judge_model,
             "seat_assignments": [
                 {
                     "seat": "judge",
-                    "model": judge_model,
-                    "reason": "Final mission arbitration uses the registered judge seat.",
+                    "model": selected_judge_model,
+                    "reason": independence_reason,
                 }
-            ],
+            ] if selected_judge_model else [],
             "preferred_models": preferred_models,
             "strict_preferred_models": True,
+            "selection_override_type": "policy_restriction" if selection_overridden else "",
+            "selection_override_reason": (
+                f"Judge model {judge_model} matched the worker; selected {selected_judge_model} for independent verification."
+                if selection_overridden
+                else ""
+            ),
+            "judge_independent_candidate": independent_available if worker_model else None,
+            "judge_independence_reason": independence_reason,
             "maximum_output_tokens": JUDGE_MAXIMUM_OUTPUT_TOKENS,
             "warnings": list(seat_plan.get("warnings") or []),
+            "experimental_model_override": experimental_override,
         }
+
+    @staticmethod
+    def _actual_model(execution: dict[str, Any] | None) -> str | None:
+        details = (execution or {}).get("execution") if isinstance(execution, dict) else {}
+        details = details if isinstance(details, dict) else {}
+        model = details.get("actual_model") or details.get("model")
+        return str(model) if model else None
 
     def _mission_context(self, mission: dict[str, Any]) -> str:
         workflow = "\n".join(f"- {step.get('seat')}: {step.get('title')}" for step in mission.get("workflow", []))

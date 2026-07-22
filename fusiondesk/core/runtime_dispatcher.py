@@ -114,6 +114,7 @@ class RuntimeDispatcher:
             return self._finalize_verification(result, step, mission=mission, seat_plan=seat_plan)
 
         step_type = str(step.get("step_type") or "")
+        effective_seat_plan = self._seat_plan_for_step(step, seat_plan)
         if step_type == "capability_unavailable":
             inputs = dict(step.get("inputs") or {})
             result["status"] = "failed"
@@ -149,9 +150,9 @@ class RuntimeDispatcher:
             elif step_type == "shell_command":
                 result.update(self._shell_command(step))
             elif step_type == "model_call":
-                result.update(self._model_call(step, mission=mission, seat_plan=seat_plan))
+                result.update(self._model_call(step, mission=mission, seat_plan=effective_seat_plan))
             elif step_type == "judge":
-                result.update(self._judge(step, mission=mission, seat_plan=seat_plan))
+                result.update(self._judge(step, mission=mission, seat_plan=effective_seat_plan))
             elif step_type == "memory_save":
                 result.update(self._memory_save(step))
             elif step_type == "memory_recall":
@@ -183,7 +184,41 @@ class RuntimeDispatcher:
                 }
             )
         result["elapsed_ms"] = round((time.perf_counter() - started) * 1000, 2)
-        return self._finalize_verification(result, step, mission=mission, seat_plan=seat_plan)
+        return self._finalize_verification(result, step, mission=mission, seat_plan=effective_seat_plan)
+
+    @staticmethod
+    def _seat_plan_for_step(step: dict[str, Any], seat_plan: dict[str, Any]) -> dict[str, Any]:
+        inputs = step.get("inputs") if isinstance(step.get("inputs"), dict) else {}
+        explicit_plan = inputs.get("seat_plan") if isinstance(inputs.get("seat_plan"), dict) else None
+        if explicit_plan is not None:
+            return explicit_plan
+        if str(step.get("step_type") or "") != "model_call":
+            return seat_plan
+
+        requested_seat = str(step.get("assigned_seat") or "").strip()
+        requested_model = str(inputs.get("model") or "").strip()
+        assignments = [item for item in seat_plan.get("seat_assignments") or [] if isinstance(item, dict)]
+        selected = next(
+            (
+                item
+                for item in assignments
+                if (requested_model and str(item.get("model") or "") == requested_model)
+                or (requested_seat and str(item.get("seat") or "") == requested_seat)
+            ),
+            None,
+        )
+        if selected is None:
+            selected = next((item for item in assignments if item.get("seat") != "judge"), None)
+        if selected is None:
+            return seat_plan
+
+        model = str(selected.get("model") or "").strip()
+        return {
+            **seat_plan,
+            "requested_model": model or None,
+            "seat_assignments": [dict(selected)],
+            "preferred_models": [model] if model else [],
+        }
 
     def _finalize_verification(
         self,

@@ -219,8 +219,8 @@ class AccessibilityVerifier:
                     commandCount: document.querySelectorAll('#executiveForm').length,
                     textLength: (document.body.innerText||'').trim().length,
                     reducedMotionActive: matchMedia('(prefers-reduced-motion: reduce)').matches,
-                    reducedAnimationNames: [...document.querySelectorAll('.presence-core,.reactor span,.orbital span')].map(e=>getComputedStyle(e).animationName),
-                    reducedTransitionDurations: [...document.querySelectorAll('.presence-core,.reactor span,.orbital span')].map(e=>getComputedStyle(e).transitionDuration)
+                    reducedAnimationNames: [...document.querySelectorAll('.presence-orb,.presence-flow,.presence-particle,.presence-line,.presence-core,.reactor span,.orbital span')].map(e=>getComputedStyle(e).animationName),
+                    reducedTransitionDurations: [...document.querySelectorAll('.presence-orb,.presence-flow,.presence-particle,.presence-line,.presence-core,.reactor span,.orbital span')].map(e=>getComputedStyle(e).transitionDuration)
                   };
                 })()""",
             )

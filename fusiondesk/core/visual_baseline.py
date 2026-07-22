@@ -122,7 +122,7 @@ class VisualBaselineManager:
                   const overlaps=[];
                   for(let i=0;i<rects.length;i++) for(let j=i+1;j<rects.length;j++){if(key[i].contains(key[j])||key[j].contains(key[i])) continue;const a=rects[i],b=rects[j];const area=Math.max(0,Math.min(a.right,b.right)-Math.max(a.x,b.x))*Math.max(0,Math.min(a.bottom,b.bottom)-Math.max(a.y,b.y));if(area>64&&!String(a.key).includes('panel')&&!String(b.key).includes('panel')) overlaps.push({first:a.key,second:b.key,area});}
                   const reducedMotion=matchMedia('(prefers-reduced-motion: reduce)').matches;
-                  const presence=document.querySelector('.presence-core,.reactor span,.orbital span');
+                  const presence=document.querySelector('.presence-orb,.presence-line,.presence-core,.reactor span,.orbital span');
                   const motionStyle=presence?getComputedStyle(presence):null;
                   return {innerWidth:window.innerWidth,scrollWidth:document.documentElement.scrollWidth,rects,overlaps,reducedMotion,animationName:motionStyle?.animationName||'none',transitionDuration:motionStyle?.transitionDuration||'0s'};
                 })()""",

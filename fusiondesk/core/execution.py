@@ -13,6 +13,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Protocol
 
+from .model_health import (
+    connector_configured,
+    effective_health,
+    eligible as model_is_eligible,
+    load_health_state,
+    record_probe,
+)
+
 
 OPENROUTER_URL = os.environ.get("OPENROUTER_URL", "https://openrouter.ai/api/v1/chat/completions")
 MODEL_REGISTRY_PATH = Path(__file__).resolve().parents[1] / "registry" / "models.json"
@@ -56,6 +64,7 @@ def model_registry_entries() -> list[dict[str, Any]]:
 
 def model_registry_for_api() -> dict[str, Any]:
     registry = load_model_registry()
+    health = load_health_state()
     return {
         "version": registry.get("version"),
         "policy": registry.get("policy"),
@@ -67,6 +76,10 @@ def model_registry_for_api() -> dict[str, Any]:
                 "provider_model": item.get("provider_model"),
                 "status": item.get("status"),
                 "connector": item.get("connector"),
+                "profile_id": item.get("profile_id"),
+                "configured": connector_configured(item),
+                "health_state": effective_health(item, state=health),
+                "eligible": model_is_eligible(item, state=health),
             }
             for item in registry.get("models", [])
         ],
@@ -81,6 +94,7 @@ def _model_lookup() -> dict[str, dict[str, Any]]:
             item.get("seat"),
             item.get("provider_model"),
             *(item.get("aliases") or []),
+            *(item.get("deprecated_aliases") or []),
         ]
         for key in keys:
             if key:
@@ -88,31 +102,55 @@ def _model_lookup() -> dict[str, dict[str, Any]]:
     return lookup
 
 
-def _is_executable_model(item: dict[str, Any]) -> bool:
-    return item.get("status") == "active" and item.get("connector") == "openrouter" and bool(item.get("provider_model"))
+def _is_executable_model(
+    item: dict[str, Any],
+    *,
+    experimental_override: bool = False,
+    health_probe: bool = False,
+) -> bool:
+    if health_probe:
+        return (
+            item.get("status") not in {"offline", "unsupported"}
+            and item.get("connector") == "openrouter"
+            and bool(item.get("provider_model"))
+            and connector_configured(item)
+        )
+    return model_is_eligible(item, experimental_override=experimental_override)
 
 
-def active_fallback_chain() -> list[str]:
+def active_fallback_chain(*, experimental_override: bool = False) -> list[str]:
     active = {
         item.get("provider_model")
         for item in model_registry_entries()
-        if _is_executable_model(item)
+        if _is_executable_model(item, experimental_override=experimental_override)
     }
     chain = [
         model
         for model in load_model_registry().get("fallback_chain", DEFAULT_MODEL_PRIORITY)
         if model in active
     ]
-    return chain or list(DEFAULT_MODEL_PRIORITY)
+    return chain
 
 
-def resolve_executable_model(model: str) -> str | None:
+def resolve_executable_model(
+    model: str,
+    *,
+    experimental_override: bool = False,
+    health_probe: bool = False,
+) -> str | None:
     item = _model_lookup().get(str(model).casefold())
     if not item:
         return None
-    if not _is_executable_model(item):
+    if not _is_executable_model(item, experimental_override=experimental_override, health_probe=health_probe):
         return None
     return str(item["provider_model"])
+
+
+def model_registry_entry(model: str | None) -> dict[str, Any] | None:
+    if not model:
+        return None
+    item = _model_lookup().get(str(model).casefold())
+    return dict(item) if item else None
 
 
 def model_max_output_tokens(model: str) -> int:
@@ -124,7 +162,11 @@ def model_max_output_tokens(model: str) -> int:
         return 4096
 
 
-MODEL_PRIORITY = active_fallback_chain()
+MODEL_PRIORITY = [
+    str(model)
+    for model in load_model_registry().get("fallback_chain", DEFAULT_MODEL_PRIORITY)
+    if model_registry_entry(str(model))
+]
 MODEL_STATUS = {
     "available_models": list(MODEL_PRIORITY),
     "active_model": None,
@@ -245,6 +287,7 @@ def record_model_result(
 
 def model_orchestrator_metrics() -> list[dict[str, Any]]:
     fallback = active_fallback_chain()
+    persisted_health = load_health_state()
     rows = []
     seen = set()
     for item in model_registry_entries():
@@ -263,6 +306,8 @@ def model_orchestrator_metrics() -> list[dict[str, Any]]:
                 "seat": item.get("seat"),
                 "model_id": provider_model,
                 "health": _model_health_label(item, metrics),
+                "configured": connector_configured(item),
+                "eligible": model_is_eligible(item, state=persisted_health),
                 "latency_ms": metrics.get("latency_ms"),
                 "cost_estimate": "Not Connected",
                 "token_usage": metrics.get("token_usage") or {"input": 0, "output": 0, "total": 0},
@@ -310,16 +355,81 @@ def _model_health_label(item: dict[str, Any], metrics: dict[str, Any]) -> str:
         return "Healthy"
     if metrics.get("last_status") == "Failure":
         return "Error"
-    if item.get("status") != "active":
-        return "Not Connected"
-    return "Not Run"
+    return effective_health(item).replace("_", " ").title()
 
 
-def resolve_openrouter_model(model: str) -> str:
-    resolved = resolve_executable_model(model)
+def resolve_openrouter_model(model: str, *, health_probe: bool = False) -> str:
+    resolved = resolve_executable_model(model, health_probe=health_probe)
     if not resolved:
         raise ModelInvocationError(f"Model is not active in registry: {model}", code="inactive_model")
     return resolved
+
+
+def probe_model_health(
+    model: str,
+    *,
+    connector: ModelConnector | None = None,
+    timeout_seconds: int = 30,
+    state_path: Path | str | None = None,
+) -> dict[str, Any]:
+    entry = model_registry_entry(model)
+    if not entry:
+        return {
+            "ok": False,
+            "requested_model": model,
+            "state": "unsupported",
+            "failure_reason": "Model is not present in the execution registry.",
+        }
+    provider_model = str(entry.get("provider_model") or "")
+    current = effective_health(entry)
+    if current in {"offline", "unsupported", "unconfigured"}:
+        return {
+            "ok": False,
+            "requested_model": model,
+            "selected_model": provider_model or None,
+            "actual_model": None,
+            "provider": entry.get("connector"),
+            "state": current,
+            "failure_reason": f"Model health probe skipped because state is {current}.",
+        }
+
+    adapter = connector or OpenRouterConnector(health_probe=True)
+    started = time.perf_counter()
+    try:
+        answer = adapter.generate(
+            model=provider_model,
+            messages=[
+                {"role": "system", "content": "This is a health probe. Reply with OK only."},
+                {"role": "user", "content": "OK"},
+            ],
+            timeout=timeout_seconds,
+            max_output_tokens=4,
+        )
+        if not str(answer or "").strip():
+            raise ModelInvocationError("Model health probe returned an empty response.", code="empty")
+        latency_ms = round((time.perf_counter() - started) * 1000)
+        record = record_probe(
+            entry,
+            requested_model=model,
+            selected_model=provider_model,
+            actual_model=str(getattr(adapter, "last_actual_model", None) or provider_model),
+            ok=True,
+            latency_ms=latency_ms,
+            path=state_path,
+        )
+    except Exception as exc:
+        latency_ms = round((time.perf_counter() - started) * 1000)
+        record = record_probe(
+            entry,
+            requested_model=model,
+            selected_model=provider_model,
+            actual_model=None,
+            ok=False,
+            latency_ms=latency_ms,
+            failure_reason=str(exc),
+            path=state_path,
+        )
+    return {"ok": bool(record["ok"]), **record}
 
 
 def _classify_error_code(message: str) -> str:
@@ -346,6 +456,8 @@ class ModelConnector(Protocol):
 class OpenRouterConnector:
     api_key: str | None = None
     url: str = OPENROUTER_URL
+    health_probe: bool = False
+    last_actual_model: str | None = None
 
     def generate(self, *, model: str, messages: list[dict[str, str]], timeout: int, max_output_tokens: int | None = None) -> str:
         api_key = (self.api_key or os.environ.get("OPENROUTER_API_KEY") or "").strip()
@@ -354,7 +466,7 @@ class OpenRouterConnector:
         if not api_key:
             raise RuntimeError("OPENROUTER_API_KEY is not configured")
 
-        provider_model = resolve_openrouter_model(model)
+        provider_model = resolve_openrouter_model(model, health_probe=self.health_probe)
         payload = {
             "model": provider_model,
             "messages": messages,
@@ -386,9 +498,12 @@ class OpenRouterConnector:
         choices = data.get("choices") or []
         if not choices:
             raise RuntimeError("OpenRouter returned no choices")
+        self.last_actual_model = str(data.get("model") or provider_model)
         message = choices[0].get("message", {})
         text = str(message.get("content") or "").strip()
         if not text:
+            if self.health_probe:
+                return "provider choice received"
             raise ModelInvocationError("OpenRouter returned an empty response", code="empty")
         return text
 
@@ -399,7 +514,7 @@ class OpenRouterConnector:
         if not api_key:
             raise RuntimeError("OPENROUTER_API_KEY is not configured")
 
-        provider_model = resolve_openrouter_model(model)
+        provider_model = resolve_openrouter_model(model, health_probe=self.health_probe)
         payload = {
             "model": provider_model,
             "messages": messages,
@@ -427,6 +542,8 @@ class OpenRouterConnector:
                     if data == "[DONE]":
                         break
                     chunk = json.loads(data)
+                    if chunk.get("model"):
+                        self.last_actual_model = str(chunk["model"])
                     delta = (chunk.get("choices") or [{}])[0].get("delta", {})
                     text = delta.get("content")
                     if text:
@@ -465,7 +582,8 @@ class ExecutionEngine:
         reset_model_status()
         attempts = []
         last_error = ""
-        for model in self._candidate_models(plan):
+        candidates = self._candidate_models(plan)
+        for model in candidates:
             attempt = {"connector": "openrouter", "model": model}
             started = time.perf_counter()
             try:
@@ -475,9 +593,11 @@ class ExecutionEngine:
                 if "max_output_tokens" in inspect.signature(connector.generate).parameters:
                     kwargs["max_output_tokens"] = self._maximum_output_tokens(plan)
                 answer = connector.generate(**kwargs)
+                provider_actual_model = str(getattr(connector, "last_actual_model", None) or model)
                 latency_ms = round((time.perf_counter() - started) * 1000)
                 output_tokens = estimate_tokens(answer)
                 attempt["ok"] = True
+                attempt["actual_model"] = provider_actual_model
                 attempt["latency_ms"] = latency_ms
                 attempt["token_usage"] = {"input": input_tokens, "output": output_tokens, "total": input_tokens + output_tokens}
                 attempts.append(attempt)
@@ -489,6 +609,13 @@ class ExecutionEngine:
                     output_tokens=output_tokens,
                 )
                 mark_model_success(model)
+                truth = self._model_truth(
+                    plan,
+                    candidates,
+                    model,
+                    attempts,
+                    provider_actual_model=provider_actual_model,
+                )
                 return {
                     "ok": True,
                     "message": answer,
@@ -496,9 +623,9 @@ class ExecutionEngine:
                     "plan": plan,
                     "execution": {
                         "connector": "openrouter",
-                        "model": model,
+                        "model": provider_actual_model,
                         "attempts": attempts,
-                        "fallback_used": len(attempts) > 1,
+                        **truth,
                     },
                 }
             except Exception as exc:
@@ -522,6 +649,7 @@ class ExecutionEngine:
                 if next_model:
                     mark_model_fallback(next_model)
 
+        truth = self._model_truth(plan, candidates, None, attempts)
         return {
             "ok": False,
             "message": f"FusionDesk execution failed: {last_error}",
@@ -531,7 +659,7 @@ class ExecutionEngine:
                 "connector": "openrouter",
                 "model": None,
                 "attempts": attempts,
-                "fallback_used": len(attempts) > 1,
+                **truth,
             },
         }
 
@@ -550,7 +678,8 @@ class ExecutionEngine:
         reset_model_status()
         attempts = []
         last_error = ""
-        for model in self._candidate_models(plan):
+        candidates = self._candidate_models(plan)
+        for model in candidates:
             attempt = {"connector": "openrouter", "model": model}
             answer_parts = []
             started = time.perf_counter()
@@ -568,8 +697,10 @@ class ExecutionEngine:
                 if not answer:
                     raise RuntimeError("OpenRouter returned an empty response")
                 latency_ms = round((time.perf_counter() - started) * 1000)
+                provider_actual_model = str(getattr(connector, "last_actual_model", None) or model)
                 output_tokens = estimate_tokens(answer)
                 attempt["ok"] = True
+                attempt["actual_model"] = provider_actual_model
                 attempt["latency_ms"] = latency_ms
                 attempt["token_usage"] = {"input": input_tokens, "output": output_tokens, "total": input_tokens + output_tokens}
                 attempts.append(attempt)
@@ -581,14 +712,21 @@ class ExecutionEngine:
                     output_tokens=output_tokens,
                 )
                 mark_model_success(model)
+                truth = self._model_truth(
+                    plan,
+                    candidates,
+                    model,
+                    attempts,
+                    provider_actual_model=provider_actual_model,
+                )
                 yield {
                     "type": "done",
                     "message": answer,
                     "execution": {
                         "connector": "openrouter",
-                        "model": model,
+                        "model": provider_actual_model,
                         "attempts": attempts,
-                        "fallback_used": len(attempts) > 1,
+                        **truth,
                     },
                 }
                 return
@@ -614,6 +752,7 @@ class ExecutionEngine:
                     mark_model_fallback(next_model)
                 yield {"type": "fallback", "model": model, "error": last_error}
 
+        truth = self._model_truth(plan, candidates, None, attempts)
         yield {
             "type": "error",
             "message": f"FusionDesk execution failed: {last_error}",
@@ -621,14 +760,15 @@ class ExecutionEngine:
                 "connector": "openrouter",
                 "model": None,
                 "attempts": attempts,
-                "fallback_used": len(attempts) > 1,
+                **truth,
             },
         }
 
     def _candidate_models(self, plan: dict[str, Any]) -> list[str]:
+        experimental_override = bool(plan.get("experimental_model_override"))
         preferred_models = []
         for model in plan.get("preferred_models", []):
-            resolved = resolve_executable_model(str(model))
+            resolved = resolve_executable_model(str(model), experimental_override=experimental_override)
             if resolved:
                 preferred_models.append(resolved)
             else:
@@ -639,13 +779,15 @@ class ExecutionEngine:
             model = assignment.get("model")
             if not model:
                 continue
-            resolved = resolve_executable_model(str(model))
+            resolved = resolve_executable_model(str(model), experimental_override=experimental_override)
             if resolved:
                 planned_models.append(resolved)
             else:
                 mark_model_skip(str(model))
 
-        global_fallback = [] if plan.get("strict_preferred_models") else active_fallback_chain()
+        global_fallback = [] if plan.get("strict_preferred_models") else active_fallback_chain(
+            experimental_override=experimental_override
+        )
         candidates = []
         for model in preferred_models + planned_models + global_fallback:
             if model not in candidates:
@@ -658,6 +800,112 @@ class ExecutionEngine:
             return candidates[candidates.index(current_model) + 1]
         except (ValueError, IndexError):
             return None
+
+    @staticmethod
+    def _requested_model(plan: dict[str, Any]) -> str | None:
+        explicit = plan.get("requested_model")
+        if explicit:
+            return str(explicit)
+        preferred = plan.get("preferred_models") or []
+        if preferred:
+            return str(preferred[0])
+        for assignment in plan.get("seat_assignments") or []:
+            if assignment.get("model"):
+                return str(assignment["model"])
+        return None
+
+    @classmethod
+    def _model_truth(
+        cls,
+        plan: dict[str, Any],
+        candidates: list[str],
+        executed_model: str | None,
+        attempts: list[dict[str, Any]],
+        *,
+        provider_actual_model: str | None = None,
+    ) -> dict[str, Any]:
+        requested_model = cls._requested_model(plan)
+        selected_model = candidates[0] if candidates else None
+        actual_model = provider_actual_model or executed_model
+        fallback_used = bool(executed_model and selected_model and executed_model != selected_model)
+        failed_attempts = [attempt for attempt in attempts if attempt.get("ok") is False]
+        fallback_reason = ""
+        substitution_type = "none"
+        substitution_reason = ""
+
+        if fallback_used:
+            substitution_type = "fallback"
+            fallback_reason = "; ".join(
+                f"{attempt.get('model') or 'unknown'}: {attempt.get('error') or 'attempt failed'}"
+                for attempt in failed_attempts
+            ) or "The selected model did not complete successfully."
+            substitution_reason = fallback_reason
+        elif executed_model and actual_model and executed_model != actual_model:
+            substitution_type = "provider_normalization"
+            substitution_reason = (
+                f"Provider normalized selected model {executed_model} to actual model {actual_model}."
+            )
+        elif requested_model and selected_model and requested_model != selected_model:
+            override_type = str(plan.get("selection_override_type") or "").strip()
+            override_reason = str(plan.get("selection_override_reason") or "").strip()
+            resolved = resolve_executable_model(
+                requested_model,
+                experimental_override=bool(plan.get("experimental_model_override")),
+            )
+            if override_type:
+                substitution_type = override_type
+                substitution_reason = override_reason or (
+                    f"Selection policy replaced {requested_model} with {selected_model}."
+                )
+            elif resolved == selected_model:
+                entry = model_registry_entry(requested_model) or {}
+                deprecated_aliases = {str(value).casefold() for value in entry.get("deprecated_aliases") or []}
+                if requested_model.casefold() in deprecated_aliases:
+                    substitution_type = "manual_override"
+                    substitution_reason = (
+                        f"Deprecated compatibility alias {requested_model} maps explicitly to {selected_model}; "
+                        "new plans must use the canonical profile name."
+                    )
+                elif str(entry.get("seat") or "").casefold() == requested_model.casefold():
+                    substitution_type = "provider_normalization"
+                    substitution_reason = (
+                        f"Internal seat {requested_model} normalized to provider model {selected_model}."
+                    )
+                else:
+                    substitution_type = "alias_resolution"
+                    substitution_reason = (
+                        f"Registry alias {requested_model} resolved to provider model {selected_model}."
+                    )
+            elif resolve_executable_model(
+                requested_model,
+                experimental_override=bool(plan.get("experimental_model_override")),
+            ) is None:
+                substitution_type = "unavailable_model"
+                substitution_reason = (
+                    f"Requested model {requested_model} is not executable; selected eligible model {selected_model}."
+                )
+            else:
+                substitution_type = "manual_override"
+                substitution_reason = (
+                    f"Execution plan selected {selected_model} instead of requested model {requested_model}."
+                )
+
+        entry = model_registry_entry(executed_model or selected_model)
+        model_provider = None
+        if actual_model and "/" in actual_model:
+            model_provider = actual_model.split("/", 1)[0]
+        return {
+            "requested_model": requested_model,
+            "selected_model": selected_model,
+            "actual_model": actual_model,
+            "provider": (entry or {}).get("connector") or "openrouter",
+            "model_provider": model_provider,
+            "health_state": effective_health(entry or {}) if entry else "unsupported",
+            "fallback_used": fallback_used,
+            "fallback_reason": fallback_reason,
+            "substitution_type": substitution_type,
+            "substitution_reason": substitution_reason,
+        }
 
     @staticmethod
     def _maximum_output_tokens(plan: dict[str, Any]) -> int | None:
