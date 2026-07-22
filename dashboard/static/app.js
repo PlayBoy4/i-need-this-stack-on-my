@@ -417,51 +417,48 @@ function alphaPresenceForMission(executive) {
 
 function announceExecutiveViewState(executive) {
   const mission = executive.current_mission || {};
-
-const presence = executive.executive_presence || {};
-const missionId = mission.Id || executive.executive_id || "no-mission";
-
-if (presence.executive_state) {
-  const key = `${missionId}:${presence.executive_state}`;
-
-  switch (presence.executive_state) {
-    case "WAITING":
-      announceExecutive(
-        presence.message || "Waiting for executive input.",
-        { urgent: true, key },
-      );
-      return;
-
-    case "ERROR":
-      announceExecutive(
-        presence.message || "Execution encountered an error.",
-        { urgent: true, key },
-      );
-      return;
-
-    case "COMPLETE":
-      announceExecutive(
-        presence.message || "Mission complete.",
-        { key },
-      );
-      return;
-
-    case "EXECUTING":
-    case "PLANNING":
-    case "VERIFYING":
-      announceExecutive(
-        presence.message || `Fusion is ${presence.executive_state.toLowerCase()}.`,
-        { key },
-      );
-      return;
-  }
-}
-
-// Existing mission_state implementation remains as fallback.
- 
- const missionState = String(executive.mission_state || "idle").toUpperCase();
-  const verificationState = String(executive.verification_state || "unknown").toUpperCase();
+  const presence = executive.executive_presence || {};
   const missionId = mission.id || executive.mission_id || "no-mission";
+
+  if (presence.executive_state) {
+    const key = `${missionId}:${presence.executive_state}`;
+
+    switch (presence.executive_state) {
+      case "WAITING":
+        announceExecutive(
+          presence.message || "Waiting for executive input.",
+          { urgent: true, key },
+        );
+        return;
+
+      case "ERROR":
+        announceExecutive(
+          presence.message || "Execution encountered an error.",
+          { urgent: true, key },
+        );
+        return;
+
+      case "COMPLETE":
+        announceExecutive(
+          presence.message || "Mission complete.",
+          { key },
+        );
+        return;
+
+      case "EXECUTING":
+      case "PLANNING":
+      case "VERIFYING":
+        announceExecutive(
+          presence.message || `Fusion is ${presence.executive_state.toLowerCase()}.`,
+          { key },
+        );
+        return;
+    }
+  }
+
+  // Existing mission_state implementation remains as fallback.
+  const missionState = String(executive.mission_state || "idle").toUpperCase();
+  const verificationState = String(executive.verification_state || "unknown").toUpperCase();
   const key = `${missionId}:${missionState}:${verificationState}`;
   if (missionState.includes("APPROVAL") || missionState.includes("WAITING")) {
     announceExecutive(
