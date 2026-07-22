@@ -40,7 +40,9 @@ Visuals provide intuition. They should help the user understand what Fusion is d
 
 Telemetry serves Fusion, not the user. Raw traces, connector internals, model details, logs, and diagnostics should support audits and repair. They should not become permanent visual noise on the primary screen.
 
-Every visual represents a real event.### Executive Truth
+Every visual represents a real event.
+
+### Executive Truth
 
 Fusion is an executive operating environment, not an animation.
 

@@ -1,6 +1,18 @@
 # FusionDesk Design Office 002 Recommended Composition
 
-**STATUS: PROVISIONAL — HUMAN COMPOSITION SELECTION REQUIRED**
+**STATUS: APPROVED — GERALD SELECTED 2026-07-17**
+
+## Human Composition Decision
+
+Gerald approved the recommended combination on 2026-07-17:
+
+```text
+Mission Orbit structure
++ Executive Horizon expression
++ bounded Living Desk review patterns
+```
+
+The Presence expression is refined for Design Office 004: use an evidence-driven activation line, not a microphone, recording dot, literal radar, circular sweep, or decorative waveform. This decision authorizes component and prototype specifications for the first bounded Executive Home workflow. It does not authorize an unbounded interface implementation.
 
 ## Selected Composition
 
