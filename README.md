@@ -1,3 +1,47 @@
+# FusionDesk
+
+FusionDesk is the Executive operating environment in this repository. Its dashboard is a vanilla HTML/CSS/JavaScript client served by the Python backend in `dashboard/server.py`.
+
+## FusionDesk Quick Start
+
+FusionDesk requires Python 3.12 or newer. A model credential is optional for dashboard startup; model execution remains unavailable until a configured model passes its health qualification.
+
+```bash
+git clone https://github.com/PlayBoy4/fusiondesk-local.git
+cd fusiondesk-local
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python dashboard/server.py
+```
+
+Open `http://127.0.0.1:4899`. To use the macOS launcher instead of the foreground server:
+
+```bash
+dashboard/launch-dashboard.sh
+```
+
+The launcher binds to all local interfaces so the dashboard can be reached from another device on the same network. Use the foreground command above when remote access is not required.
+
+For development and release validation:
+
+```bash
+.venv/bin/python -m pip install -r requirements-dev.txt
+.venv/bin/python -m pytest
+.venv/bin/python scripts/validate_fusiondesk_registry.py
+node --check dashboard/static/app.js
+git diff --check
+```
+
+Optional model execution uses `OPENROUTER_API_KEY` from the environment or an ignored project `.env` file. Never commit credentials. Model configuration alone does not mark a model healthy; qualify configured remote models with:
+
+```bash
+.venv/bin/python scripts/model_health.py probe-remote
+```
+
+`setup.sh` and the remainder of this README document the upstream local-model stack. They are not required to install or launch FusionDesk.
+
+---
+
 <p align="center">
   <h1 align="center">🧠⚡ Claude Code Local — The Lineup</h1>
   <p align="center">

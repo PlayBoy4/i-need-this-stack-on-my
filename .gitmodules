@@ -1,0 +1,7 @@
+[submodule "phone/claude-screen-to-phone"]
+	path = phone/claude-screen-to-phone
+	url = https://github.com/nicedreamzapp/claude-screen-to-phone.git
+	update = none
+[submodule "skills/watch"]
+	path = skills/watch
+	url = https://github.com/bradautomates/claude-video.git
