@@ -11,7 +11,7 @@
     <div class="holo-grid"></div>
     <div class="scanline"></div>
     <div class="shell">
-      <aside class="sidebar">
+      <aside class="sidebar mission-edge" aria-label="Fusion navigation">
         <div class="brand">
           <img src="/assets/logo.png" alt="" />
           <div>
@@ -19,16 +19,43 @@
             <span>Command Center</span>
           </div>
         </div>
-        <nav>
-          <button class="nav active" data-view="executive">Executive</button>
-          <button class="nav" data-view="engineering">Engineering</button>
-          <button class="nav" data-view="research">Research</button>
-          <button class="nav" data-view="trademaster">TradeMaster</button>
+        <nav class="primary-navigation" aria-label="Executive Home">
+          <button class="nav active" data-view="executive" data-home-panel="conversation">Conversation history</button>
+          <button class="nav" data-view="executive" data-home-panel="missions">Active Missions</button>
+          <button class="nav" data-view="operations" data-home-panel="skills">Skills</button>
           <button class="nav" data-view="memory">Memory</button>
-          <button class="nav" data-view="runtime">Runtime</button>
-          <button class="nav" data-view="operations">Operations</button>
+          <button class="nav" data-view="executive" data-home-panel="artifacts">Artifacts</button>
           <button class="nav" data-view="settings">Settings</button>
         </nav>
+        <div class="sidebar-data" aria-live="polite">
+          <section id="conversationNavPanel" class="sidebar-data-panel active" data-sidebar-panel="conversation" aria-labelledby="conversationNavHeading">
+            <div class="mission-edge-heading">
+              <span>Recent</span>
+              <strong id="conversationNavHeading">Conversation history</strong>
+            </div>
+            <div id="executiveCommands" class="mission-list mission-edge-list">
+              <p class="muted">No executive commands recorded.</p>
+            </div>
+          </section>
+          <section class="sidebar-data-panel" data-sidebar-panel="missions" aria-labelledby="missionNavHeading" hidden>
+            <div class="mission-edge-heading">
+              <span>Durable state</span>
+              <strong id="missionNavHeading">Active Missions</strong>
+            </div>
+            <div id="homeMissionList" class="mission-list mission-edge-list">
+              <p class="muted">No saved missions recorded.</p>
+            </div>
+          </section>
+          <section class="sidebar-data-panel" data-sidebar-panel="artifacts" aria-labelledby="artifactNavHeading" hidden>
+            <div class="mission-edge-heading">
+              <span>Current mission</span>
+              <strong id="artifactNavHeading">Artifacts</strong>
+            </div>
+            <div id="sidebarArtifactList" class="artifact-list">
+              <p class="muted">No runtime artifacts recorded.</p>
+            </div>
+          </section>
+        </div>
         <div class="side-status">
           <span id="serverDot" class="dot"></span>
           <div>
@@ -42,7 +69,7 @@
         <header class="topbar">
           <div>
             <p class="eyebrow">Executive Kernel · Reality Context · RuntimeDispatcher</p>
-            <h1>FusionDesk Command Center</h1>
+            <h1>Fusion</h1>
           </div>
           <div class="actions">
             <button id="refreshBtn" class="icon-btn" type="button" title="Refresh status" aria-label="Refresh status">↻</button>
@@ -56,89 +83,140 @@
         <section id="executive" class="view active">
           <header class="executive-status-header" aria-label="Fusion Executive state">
             <div class="executive-identity">
-              <p class="eyebrow">Operational Executive</p>
-              <h2>Fusion Executive</h2>
+              <p class="eyebrow">Executive operating system</p>
+              <h2 id="executiveHeaderState">Idle</h2>
               <p id="executiveHeaderMission" class="muted">No current mission.</p>
             </div>
-            <div class="executive-status-strip">
-              <div><span>Mission</span><strong id="executiveHeaderState">Idle</strong></div>
+            <div class="executive-status-strip" aria-label="Runtime truth">
               <div><span>System</span><strong id="executiveHeaderHealth">Unknown</strong></div>
-              <div><span>Model Truth</span><strong id="executiveHeaderModel">Not used</strong></div>
+              <div><span>Model truth</span><strong id="executiveHeaderModel">Not used</strong></div>
               <div><span>Fallback</span><strong id="executiveHeaderFallback">Not applicable</strong></div>
               <div><span>Verification</span><strong id="executiveHeaderVerification">Unknown</strong></div>
             </div>
           </header>
-          <div class="command-center-layout">
-            <section class="workspace-column">
-              <article class="panel command-panel">
-                <p class="eyebrow">Primary Executive Workspace</p>
-                <h2>Command FusionDesk</h2>
-                <p class="muted">Every command submitted here enters the Executive Command Center, Mission Runtime, RuntimeDispatcher, Judge, and Flint memory path.</p>
-              <form id="executiveForm" class="seat-form" aria-describedby="executiveCommandHelp">
-                <label for="executiveGoal">Natural-language command</label>
-                <textarea id="executiveGoal" name="command" rows="3" placeholder="Example: Inspect FusionDesk and generate one engineering ticket"></textarea>
-                <span id="executiveCommandHelp" class="sr-only">Commands enter the Executive Router, Planner, Mission Runtime, verification, and Flint memory path.</span>
-                  <button class="primary" type="submit">Run Through Executive Kernel</button>
-              </form>
-              </article>
-              <article class="panel workspace-panel">
-                <p class="eyebrow">Current Work</p>
-                <h2>Mission Result</h2>
-                <div id="executiveCurrent" class="health-detail">
-                  <p class="muted">No executive command loaded.</p>
-                </div>
-                <div id="workspaceResult" class="workspace-result"></div>
-              </article>
-              <article class="panel">
-                <p class="eyebrow">Persisted Runtime Events</p>
-                <h2>Mission Timeline</h2>
-                <div id="missionStream" class="mission-stream">
-                  <p class="muted">Mission lifecycle events appear here after an Executive command runs.</p>
-                </div>
-              </article>
-              <div class="office-grid">
-                <article class="panel executive-office">
-                  <p class="eyebrow">Evidence Acquisition</p>
-                  <h2>Research Office</h2>
-                  <div id="researchOfficePanel" class="office-content"><p class="muted">No research activity recorded.</p></div>
-                </article>
-                <article class="panel executive-office">
-                  <p class="eyebrow">Capability Resolution</p>
-                  <h2>Capability Office</h2>
-                  <div id="capabilityOfficePanel" class="office-content"><p class="muted">No capability resolution recorded.</p></div>
-                </article>
-                <article class="panel executive-office">
-                  <p class="eyebrow">Verified Outcome</p>
-                  <h2>Executive Recommendation</h2>
-                  <div id="recommendationPanel" class="office-content"><p class="muted">No verified recommendation recorded.</p></div>
-                </article>
-                <article class="panel executive-office">
-                  <p class="eyebrow">Implementation Handoff</p>
-                  <h2>Engineering Ticket</h2>
-                  <div id="engineeringTicketPanel" class="office-content"><p class="muted">No verified engineering ticket recorded.</p></div>
-                </article>
-              </div>
-            </section>
-            <aside class="presence-column">
-              <article class="panel presence-panel" role="complementary" aria-label="Fusion Presence">
+
+          <div class="executive-home-workspace">
+            <section class="executive-stage" aria-label="Fusion Executive workspace">
+              <article class="presence-stage" role="complementary" aria-label="Fusion Presence">
                 <p class="eyebrow">Fusion Presence</p>
-                <h2 id="presenceStateLabel">Idle</h2>
-                <div id="presenceCore" class="presence-core idle" aria-hidden="true"></div>
-                <p id="presenceMessage" class="muted">Waiting for real mission or health events.</p>
-                <div id="presenceEvents" class="presence-events"></div>
+                <div id="presenceCore" class="presence-orb idle" data-state="idle" aria-hidden="true">
+                  <span class="presence-depth presence-depth-one"></span>
+                  <span class="presence-depth presence-depth-two"></span>
+                  <span class="presence-flow presence-flow-one"></span>
+                  <span class="presence-flow presence-flow-two"></span>
+                  <span class="presence-flow presence-flow-three"></span>
+                  <i class="presence-particle particle-one"></i>
+                  <i class="presence-particle particle-two"></i>
+                  <i class="presence-particle particle-three"></i>
+                  <i class="presence-particle particle-four"></i>
+                  <span class="presence-core-light"></span>
+                </div>
+                <div class="presence-copy">
+                  <h2>Fusion</h2>
+                  <strong id="presenceStateLabel" role="status">Idle</strong>
+                  <p id="presenceMessage" class="muted">Ready for executive intent.</p>
+                </div>
+                <form id="executiveForm" class="command-horizon" aria-describedby="executiveCommandHelp">
+                  <label for="executiveGoal"><span class="sr-only">Executive command</span></label>
+                  <textarea id="executiveGoal" name="command" rows="2" placeholder="Ask Fusion for an outcome"></textarea>
+                  <span id="executiveCommandHelp" class="sr-only">Commands enter the Executive Router, Planner, Mission Runtime, RuntimeDispatcher, verification, and Flint memory path.</span>
+                  <button class="primary command-submit" type="submit" aria-label="Execute executive mission"><span aria-hidden="true">↑</span><span class="sr-only">Execute mission</span></button>
+                </form>
+                <details class="presence-history">
+                  <summary>Presence evidence</summary>
+                  <div id="presenceEvents" class="presence-events"></div>
+                </details>
               </article>
-              <article class="panel">
-                <h2>Executive Metrics</h2>
-                <div id="executiveMetrics" class="executive-metrics compact-metrics"></div>
+
+              <article class="mission-focus" aria-labelledby="alphaMissionObjective">
+                <div class="mission-focus-heading">
+                  <div>
+                    <p class="eyebrow">Active mission</p>
+                    <h2 id="alphaMissionObjective">Ready for executive intent</h2>
+                  </div>
+                  <span id="alphaMissionState" class="alpha-state" data-component="status-indicator" role="status">Idle</span>
+                </div>
+                <div class="mission-facts" aria-label="Mission facts">
+                  <div><span>Phase</span><strong id="alphaMissionPhase">Ready</strong></div>
+                  <div><span>Office</span><strong id="alphaActiveOffice">Executive</strong></div>
+                  <div><span>Attention</span><strong id="alphaAttention">None</strong></div>
+                  <div><span>Evidence</span><strong id="alphaEvidenceCount">0 records</strong></div>
+                </div>
+                <div id="executiveCurrent" class="health-detail"><p class="muted">No executive command loaded.</p></div>
+                <div id="workspaceResult" class="workspace-result"></div>
+                <div class="mission-progress" aria-labelledby="missionProgressHeading">
+                  <div class="section-heading">
+                    <p class="eyebrow">Live execution</p>
+                    <h3 id="missionProgressHeading">Mission progress</h3>
+                  </div>
+                  <div id="missionProgressList" class="progress-list"><p class="muted">No runtime steps recorded.</p></div>
+                </div>
               </article>
-              <article class="panel">
-                <h2>CEO Loop</h2>
-                <div id="ceoLoop" class="ceo-loop"></div>
-              </article>
-              <article class="panel">
-                <h2>Recent Commands</h2>
-                <div id="executiveCommands" class="mission-list"></div>
-              </article>
+
+              <details class="alpha-inspector">
+                <summary>Mission evidence and timeline</summary>
+                <div id="missionStream" class="mission-stream"><p class="muted">Mission lifecycle events appear here after an Executive command runs.</p></div>
+              </details>
+              <details class="alpha-inspector">
+                <summary>Office analysis</summary>
+                <div class="office-grid">
+                  <article class="executive-office"><p class="eyebrow">Evidence acquisition</p><h2>Research Office</h2><div id="researchOfficePanel" class="office-content"><p class="muted">No research activity recorded.</p></div></article>
+                  <article class="executive-office"><p class="eyebrow">Capability resolution</p><h2>Capability Office</h2><div id="capabilityOfficePanel" class="office-content"><p class="muted">No capability resolution recorded.</p></div></article>
+                  <article class="executive-office"><p class="eyebrow">Verified outcome</p><h2>Executive Recommendation</h2><div id="recommendationPanel" class="office-content"><p class="muted">No verified recommendation recorded.</p></div></article>
+                  <article class="executive-office"><p class="eyebrow">Implementation handoff</p><h2>Engineering Ticket</h2><div id="engineeringTicketPanel" class="office-content"><p class="muted">No verified engineering ticket recorded.</p></div></article>
+                </div>
+              </details>
+            </section>
+
+            <aside class="context-panel" aria-label="Mission context">
+              <div class="context-panel-heading"><p class="eyebrow">Context</p><span id="contextPanelState">Live runtime</span></div>
+              <section class="context-block current-mission-context" aria-labelledby="contextMissionHeading">
+                <span class="context-label">Current mission</span>
+                <div class="context-mission-title">
+                  <strong id="contextMissionHeading">No active mission</strong>
+                  <b id="contextMissionState">Idle</b>
+                </div>
+                <div class="context-progress-copy"><span id="contextMissionPhase">Ready</span><span id="contextMissionProgressLabel">No runtime steps</span></div>
+                <progress id="contextMissionProgress" max="100" value="0">0%</progress>
+              </section>
+
+              <section class="context-block" aria-labelledby="recentActivityHeading">
+                <div class="context-block-heading"><span class="context-label" id="recentActivityHeading">Recent activity</span></div>
+                <div id="contextRecentActivity" class="context-activity-list"><p class="muted">No mission activity recorded.</p></div>
+              </section>
+
+              <section class="context-block" aria-labelledby="artifactShelfHeading">
+                <div class="context-block-heading"><span class="context-label" id="artifactShelfHeading">Artifacts</span></div>
+                <div id="contextArtifactList" class="context-artifact-list"><p class="muted">No verified artifacts recorded.</p></div>
+              </section>
+
+              <section class="context-block" aria-labelledby="executiveNotesHeading">
+                <div class="context-block-heading"><span class="context-label" id="executiveNotesHeading">Executive notes</span></div>
+                <div id="contextExecutiveNotes" class="context-notes"><p class="muted">No recommendation or blocker recorded.</p></div>
+              </section>
+
+              <section class="context-section flint-context" data-component="evidence-reference" role="note" aria-labelledby="flintContextHeading">
+                <span>Flint context</span><strong id="flintContextHeading">Mission memory</strong><b id="alphaFlintState">No mission memory selected</b><small id="alphaFlintReference">Trusted evidence appears after verification.</small>
+              </section>
+              <section class="context-section" aria-labelledby="verificationContextHeading">
+                <span>Verification</span><strong id="verificationContextHeading">Result state</strong><b id="contextVerification">Not recorded</b><small id="contextVerificationDetail">No selected mission verification.</small>
+              </section>
+              <section class="context-section" aria-labelledby="judgeContextHeading">
+                <span>Judge</span><strong id="judgeContextHeading">Evidence review</strong><b id="contextJudge">Not invoked</b><small id="contextJudgeDetail">No Judge runtime step recorded.</small>
+              </section>
+              <section class="context-section" aria-labelledby="modelContextHeading">
+                <span>Runtime model</span><strong id="modelContextHeading">Model truth</strong><b id="contextRuntimeModel">Not used</b><small id="contextModelFallback">Fallback not applicable.</small>
+              </section>
+              <details class="context-section diagnostics-context">
+                <summary>Diagnostics</summary><b id="contextDiagnostics">Status unavailable</b><small id="contextDiagnosticsDetail">Waiting for current system health.</small>
+              </details>
+              <details class="alpha-system-details">
+                <summary>System details</summary>
+                <div class="alpha-system-grid">
+                  <div><h2>Executive metrics</h2><div id="executiveMetrics" class="executive-metrics compact-metrics"></div></div>
+                  <div><h2>CEO loop</h2><div id="ceoLoop" class="ceo-loop"></div></div>
+                </div>
+              </details>
             </aside>
           </div>
         </section>
