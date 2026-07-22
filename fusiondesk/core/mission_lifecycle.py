@@ -133,6 +133,7 @@ class MissionLifecycle:
 
     def __init__(self, memory_dir: Path | str):
         self.memory_dir = Path(memory_dir)
+        self.memory_dir.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
 
     def initialize(self, mission: dict[str, Any]) -> dict[str, Any]:

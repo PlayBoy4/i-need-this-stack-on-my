@@ -6,6 +6,14 @@ from dashboard.server import mission_lifecycle_response
 from fusiondesk.core import MissionLifecycle, MissionRuntime, MissionState, RuntimeDispatcher
 
 
+def test_lifecycle_initializes_durable_storage(tmp_path):
+    memory_dir = tmp_path / "missions"
+
+    MissionLifecycle(memory_dir)
+
+    assert memory_dir.is_dir()
+
+
 def lifecycle_mission(tmp_path, mission_id="mission-lifecycle"):
     lifecycle = MissionLifecycle(tmp_path / "missions")
     mission = {
