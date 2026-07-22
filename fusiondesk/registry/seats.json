@@ -10,7 +10,7 @@
   },
 
   "builder": {
-    "model_key": "gpt-4.1-mini",
+    "model_key": "gpt-4o-mini",
     "purpose": "implementation, coding, UI"
   },
 
@@ -25,7 +25,7 @@
   },
 
   "nuclear": {
-    "model_key": "claude-opus-4-8",
+    "model_key": "claude-opus",
     "purpose": "critical reasoning, hardest problems"
   },
 

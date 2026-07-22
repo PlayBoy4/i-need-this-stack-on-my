@@ -14,10 +14,12 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from fusiondesk.core.validation_state import REGISTRY_VALIDATION_COMMAND, write_validation_result
+from fusiondesk.core.model_health import HEALTH_STATES, reconcile_registries
 
 SKILLS_PATH = ROOT / "fusiondesk" / "skills" / "registry.json"
 CONNECTORS_PATH = ROOT / "fusiondesk" / "connectors" / "registry.json"
 MODELS_PATH = ROOT / "fusiondesk" / "models" / "profiles.json"
+EXECUTION_MODELS_PATH = ROOT / "fusiondesk" / "registry" / "models.json"
 TRADEMASTER_PATH = ROOT / "fusiondesk" / "modules" / "trademaster" / "manifest.json"
 SOCIAL_STUDIO_PATH = ROOT / "fusiondesk" / "modules" / "social_studio" / "manifest.json"
 NOTES_PATH = ROOT / "fusiondesk" / "references" / "tool-notes.json"
@@ -201,6 +203,49 @@ def validate_models() -> set[str]:
     return model_ids
 
 
+def validate_execution_models(model_ids: set[str]) -> None:
+    profiles = load_json(MODELS_PATH).get("profiles", [])
+    entries = load_json(EXECUTION_MODELS_PATH).get("models", [])
+    reconciliation = reconcile_registries(profiles, entries)
+    if reconciliation["execution_without_profile"]:
+        raise SystemExit(
+            f"Execution registry references undefined profiles: {reconciliation['execution_without_profile']}"
+        )
+    if reconciliation["duplicate_provider_models"]:
+        raise SystemExit(
+            f"Execution registry has duplicate provider models: {reconciliation['duplicate_provider_models']}"
+        )
+
+    required = {"profile_id", "label", "seat", "provider_model", "status", "connector", "aliases"}
+    seen_profiles: set[str] = set()
+    for entry in entries:
+        profile_id = str(entry.get("profile_id") or "")
+        missing = required - entry.keys()
+        if missing:
+            raise SystemExit(f"Execution model {profile_id or entry} missing fields: {sorted(missing)}")
+        if profile_id in seen_profiles:
+            raise SystemExit(f"Duplicate execution profile: {profile_id}")
+        seen_profiles.add(profile_id)
+        if entry["status"] not in HEALTH_STATES:
+            raise SystemExit(f"Execution model {profile_id} has invalid health state: {entry['status']}")
+        if not str(entry["provider_model"]).strip():
+            raise SystemExit(f"Execution model {profile_id} has no provider model")
+        if profile_id == "gpt-4o" and entry["provider_model"] != "openai/gpt-4o":
+            raise SystemExit("gpt-4o must map exactly to openai/gpt-4o")
+        if profile_id == "gpt-4o-mini" and entry["provider_model"] != "openai/gpt-4o-mini":
+            raise SystemExit("gpt-4o-mini must map exactly to openai/gpt-4o-mini")
+
+    profile_by_id = {str(item["id"]): item for item in profiles}
+    for profile_id in reconciliation["profiles_without_execution"]:
+        status = profile_by_id[profile_id].get("integration_status")
+        if status not in {"unconfigured", "profile_only"}:
+            raise SystemExit(
+                f"Profile {profile_id} has no execution entry and lacks explicit integration_status"
+            )
+    if not seen_profiles <= model_ids:
+        raise SystemExit("Execution registry contains unknown model profiles")
+
+
 def validate_trademaster(skill_ids: set[str]) -> None:
     manifest = load_json(TRADEMASTER_PATH)
     missing = set(manifest.get("skill_ids", [])) - skill_ids
@@ -235,6 +280,7 @@ def main() -> None:
     skill_ids, connector_refs = validate_skills()
     connector_ids = validate_connectors(connector_refs)
     model_ids = validate_models()
+    validate_execution_models(model_ids)
     validate_trademaster(skill_ids)
     validate_social_studio(skill_ids, connector_ids)
     validate_notes()

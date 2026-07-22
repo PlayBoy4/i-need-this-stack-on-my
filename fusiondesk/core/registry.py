@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .model_health import eligible
+
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_SKILL_REGISTRY = ROOT / "skills" / "registry.json"
@@ -90,16 +92,20 @@ class ModelCatalog:
                 return profile
         raise KeyError(f"Unknown FusionDesk model profile: {model_id}")
 
-    def executable_profile_ids(self, path: Path | None = None) -> set[str]:
+    def executable_profile_ids(
+        self,
+        path: Path | None = None,
+        *,
+        experimental_override: bool = False,
+    ) -> set[str]:
         registry = _load_json(path or DEFAULT_EXECUTION_MODELS)
-        active_ids: set[str] = set()
-        for model in registry.get("models", []):
-            if model.get("status") != "active":
-                continue
-            for value in (model.get("seat"), *(model.get("aliases") or [])):
-                if value:
-                    active_ids.add(str(value))
-        return {str(profile.get("id")) for profile in self.profiles if profile.get("id") in active_ids}
+        profile_ids = {str(profile.get("id")) for profile in self.profiles}
+        return {
+            str(model.get("profile_id"))
+            for model in registry.get("models", [])
+            if model.get("profile_id") in profile_ids
+            and eligible(model, experimental_override=experimental_override)
+        }
 
 
 def _load_json(path: Path) -> dict[str, Any]:
