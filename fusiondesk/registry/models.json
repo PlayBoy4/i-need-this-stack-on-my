@@ -1,47 +1,28 @@
 {
-  "version": "2026-07-18",
-  "policy": "Profiles describe capabilities. Execution entries map one profile to one exact provider model. Production eligibility requires a persisted healthy probe.",
+  "version": "2026-07-23",
+  "policy": "Profiles describe capabilities. Execution entries map one profile to one exact provider model. Production eligibility requires a persisted healthy probe. Experimental-only entries require an explicit override even after qualification.",
   "fallback_chain": [
     "openai/gpt-4o-mini",
     "google/gemini-2.5-flash",
-    "deepseek/deepseek-chat",
-    "openai/gpt-4o",
+    "deepseek/deepseek-v4-flash",
+    "openai/gpt-5.6-luna",
+    "openai/gpt-5.6-terra",
     "anthropic/claude-sonnet-5",
-    "anthropic/claude-fable-5"
+    "openai/gpt-5.6-sol",
+    "anthropic/claude-opus-4.8"
   ],
   "models": [
     {
       "profile_id": "claude-sonnet",
-      "label": "Claude Sonnet",
+      "label": "Claude Sonnet 5",
       "seat": "claude-sonnet",
       "provider_model": "anthropic/claude-sonnet-5",
       "status": "untested",
       "connector": "openrouter",
       "max_output_tokens": 4096,
       "aliases": ["sonnet", "claude-sonnet-5", "anthropic/claude-sonnet-5"],
-      "deprecated_aliases": []
-    },
-    {
-      "profile_id": "gpt-4o",
-      "label": "OpenAI GPT-4o",
-      "seat": "gpt-4o",
-      "provider_model": "openai/gpt-4o",
-      "status": "untested",
-      "connector": "openrouter",
-      "max_output_tokens": 4096,
-      "aliases": ["chatgpt", "gpt-4o", "openai/gpt-4o"],
-      "deprecated_aliases": ["gpt-4.1"]
-    },
-    {
-      "profile_id": "gemini-2.5-flash",
-      "label": "Gemini 2.5 Flash",
-      "seat": "gemini-2.5-flash",
-      "provider_model": "google/gemini-2.5-flash",
-      "status": "untested",
-      "connector": "openrouter",
-      "max_output_tokens": 4096,
-      "aliases": ["gemini", "google/gemini-2.5-flash"],
-      "deprecated_aliases": []
+      "deprecated_aliases": [],
+      "provider_documentation": "https://openrouter.ai/anthropic/claude-sonnet-5"
     },
     {
       "profile_id": "gpt-4o-mini",
@@ -52,50 +33,142 @@
       "connector": "openrouter",
       "max_output_tokens": 2048,
       "aliases": ["gpt-4o-mini", "openai/gpt-4o-mini"],
-      "deprecated_aliases": ["gpt-4.1-mini"]
+      "deprecated_aliases": ["gpt-4.1-mini"],
+      "provider_documentation": "https://openrouter.ai/openai/gpt-4o-mini"
     },
     {
-      "profile_id": "deepseek-chat",
-      "label": "DeepSeek Chat",
-      "seat": "deepseek-chat",
-      "provider_model": "deepseek/deepseek-chat",
+      "profile_id": "gemini-2.5-flash",
+      "label": "Gemini 2.5 Flash",
+      "seat": "gemini-2.5-flash",
+      "provider_model": "google/gemini-2.5-flash",
       "status": "untested",
       "connector": "openrouter",
       "max_output_tokens": 4096,
-      "aliases": ["deepseek", "deepseek/deepseek-chat"],
-      "deprecated_aliases": []
+      "aliases": ["gemini", "google/gemini-2.5-flash"],
+      "deprecated_aliases": [],
+      "provider_documentation": "https://openrouter.ai/google/gemini-2.5-flash"
     },
     {
-      "profile_id": "qwen-local",
-      "label": "Qwen Local",
-      "seat": "qwen-local",
-      "provider_model": "qwen-local",
-      "status": "offline",
-      "connector": "local_mlx",
-      "aliases": ["qwen", "local-qwen"],
-      "deprecated_aliases": []
+      "profile_id": "deepseek-v4-flash",
+      "label": "DeepSeek V4 Flash",
+      "seat": "deepseek-v4-flash",
+      "provider_model": "deepseek/deepseek-v4-flash",
+      "status": "untested",
+      "connector": "openrouter",
+      "max_output_tokens": 4096,
+      "aliases": ["deepseek", "deepseek-v4-flash", "deepseek/deepseek-v4-flash"],
+      "deprecated_aliases": ["deepseek-chat", "deepseek/deepseek-chat"],
+      "provider_documentation": "https://api-docs.deepseek.com/updates/"
     },
     {
-      "profile_id": "claude-opus",
-      "label": "Claude Opus",
-      "seat": "claude-opus",
+      "profile_id": "gpt-5.6-luna",
+      "label": "OpenAI GPT-5.6 Luna",
+      "seat": "gpt-5.6-luna",
+      "provider_model": "openai/gpt-5.6-luna",
+      "status": "untested",
+      "connector": "openrouter",
+      "max_output_tokens": 4096,
+      "aliases": ["gpt-5.6-luna", "openai/gpt-5.6-luna"],
+      "deprecated_aliases": [],
+      "provider_documentation": "https://openrouter.ai/openai/gpt-5.6-luna"
+    },
+    {
+      "profile_id": "gpt-5.6-terra",
+      "label": "OpenAI GPT-5.6 Terra",
+      "seat": "gpt-5.6-terra",
+      "provider_model": "openai/gpt-5.6-terra",
+      "status": "untested",
+      "connector": "openrouter",
+      "max_output_tokens": 8192,
+      "aliases": ["gpt-5.6-terra", "openai/gpt-5.6-terra"],
+      "deprecated_aliases": [],
+      "provider_documentation": "https://openrouter.ai/openai/gpt-5.6-terra"
+    },
+    {
+      "profile_id": "gpt-5.6-sol",
+      "label": "OpenAI GPT-5.6 Sol",
+      "seat": "gpt-5.6-sol",
+      "provider_model": "openai/gpt-5.6-sol",
+      "status": "untested",
+      "connector": "openrouter",
+      "max_output_tokens": 8192,
+      "aliases": ["gpt-5.6-sol", "openai/gpt-5.6-sol"],
+      "deprecated_aliases": [],
+      "provider_documentation": "https://openrouter.ai/openai/gpt-5.6-sol"
+    },
+    {
+      "profile_id": "claude-opus-4.8",
+      "label": "Claude Opus 4.8",
+      "seat": "claude-opus-4.8",
+      "provider_model": "anthropic/claude-opus-4.8",
+      "status": "untested",
+      "connector": "openrouter",
+      "max_output_tokens": 8192,
+      "aliases": ["opus", "opus-4.8", "claude-opus-4.8", "anthropic/claude-opus-4.8"],
+      "deprecated_aliases": [],
+      "provider_documentation": "https://openrouter.ai/anthropic/claude-opus-4.8"
+    },
+    {
+      "profile_id": "claude-opus-4.7",
+      "label": "Claude Opus 4.7",
+      "seat": "claude-opus-4.7",
       "provider_model": "anthropic/claude-opus-4.7",
       "status": "untested",
       "connector": "openrouter",
       "max_output_tokens": 4096,
-      "aliases": ["opus", "opus-4.7", "anthropic/claude-opus-4.7"],
-      "deprecated_aliases": []
+      "aliases": ["opus-4.7", "anthropic/claude-opus-4.7"],
+      "deprecated_aliases": ["claude-opus"],
+      "provider_documentation": "https://openrouter.ai/anthropic/claude-opus-4.7"
     },
     {
       "profile_id": "claude-fable-5",
       "label": "Claude Fable 5",
       "seat": "claude-fable-5",
       "provider_model": "anthropic/claude-fable-5",
-      "status": "untested",
+      "status": "offline",
       "connector": "openrouter",
       "max_output_tokens": 4096,
       "aliases": ["fable", "fable-5", "anthropic/claude-fable-5"],
-      "deprecated_aliases": []
+      "deprecated_aliases": [],
+      "provider_documentation": "https://openrouter.ai/anthropic/claude-fable-5",
+      "availability_note": "The official OpenRouter model page lists no serving provider as of 2026-07-23."
+    },
+    {
+      "profile_id": "gemini-3.6-flash",
+      "label": "Gemini 3.6 Flash Canary",
+      "seat": "gemini-3.6-flash",
+      "provider_model": "google/gemini-3.6-flash",
+      "status": "untested",
+      "connector": "openrouter",
+      "max_output_tokens": 4096,
+      "experimental_only": true,
+      "aliases": ["gemini-3.6-flash", "google/gemini-3.6-flash"],
+      "deprecated_aliases": [],
+      "provider_documentation": "https://openrouter.ai/google/gemini-3.6-flash"
+    },
+    {
+      "profile_id": "kimi-k3",
+      "label": "Kimi K3 Canary",
+      "seat": "kimi-k3",
+      "provider_model": "moonshotai/kimi-k3",
+      "status": "untested",
+      "connector": "openrouter",
+      "max_output_tokens": 4096,
+      "experimental_only": true,
+      "aliases": ["kimi-k3", "moonshotai/kimi-k3"],
+      "deprecated_aliases": [],
+      "provider_documentation": "https://openrouter.ai/moonshotai/kimi-k3"
+    },
+    {
+      "profile_id": "qwen-local",
+      "label": "Qwen Local (Unspecified)",
+      "seat": "qwen-local",
+      "provider_model": "qwen-local",
+      "status": "offline",
+      "connector": "local_mlx",
+      "aliases": ["qwen", "local-qwen"],
+      "deprecated_aliases": [],
+      "availability_note": "No exact model revision, adapter, or runtime proof is configured."
     }
   ]
 }

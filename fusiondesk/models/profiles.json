@@ -29,8 +29,8 @@
       "preferred_use_cases": ["planning", "coding", "review", "writing", "agentic workflows"]
     },
     {
-      "id": "claude-opus",
-      "display_name": "Claude Opus",
+      "id": "claude-opus-4.7",
+      "display_name": "Claude Opus 4.7",
       "coding_strength": 9,
       "reasoning_strength": 10,
       "research_strength": 9,
@@ -40,6 +40,19 @@
       "context_length": 9,
       "reliability": 10,
       "preferred_use_cases": ["highest quality reasoning", "judging", "risk review", "complex synthesis"]
+    },
+    {
+      "id": "claude-opus-4.8",
+      "display_name": "Claude Opus 4.8",
+      "coding_strength": 9,
+      "reasoning_strength": 10,
+      "research_strength": 9,
+      "writing_strength": 10,
+      "speed": 6,
+      "cost_tier": "premium",
+      "context_length": 10,
+      "reliability": 9,
+      "preferred_use_cases": ["engineering escalation", "long-horizon orchestration", "complex synthesis", "independent review"]
     },
     {
       "id": "claude-fable-5",
@@ -69,18 +82,43 @@
       "deprecated_aliases": ["gpt-4.1-mini"]
     },
     {
-      "id": "gpt-4o",
-      "display_name": "OpenAI GPT-4o",
+      "id": "gpt-5.6-luna",
+      "display_name": "OpenAI GPT-5.6 Luna",
       "coding_strength": 9,
-      "reasoning_strength": 9,
+      "reasoning_strength": 8,
       "research_strength": 8,
       "writing_strength": 8,
-      "speed": 6,
+      "speed": 9,
       "cost_tier": "balanced",
-      "context_length": 9,
-      "reliability": 8,
-      "preferred_use_cases": ["coding", "tool use", "structured output", "analysis"],
-      "deprecated_aliases": ["gpt-4.1"]
+      "context_length": 10,
+      "reliability": 9,
+      "preferred_use_cases": ["primary building", "coding", "tool use", "structured output"]
+    },
+    {
+      "id": "gpt-5.6-terra",
+      "display_name": "OpenAI GPT-5.6 Terra",
+      "coding_strength": 10,
+      "reasoning_strength": 9,
+      "research_strength": 8,
+      "writing_strength": 9,
+      "speed": 7,
+      "cost_tier": "premium",
+      "context_length": 10,
+      "reliability": 9,
+      "preferred_use_cases": ["engineering escalation", "complex coding", "agentic workflows", "analysis"]
+    },
+    {
+      "id": "gpt-5.6-sol",
+      "display_name": "OpenAI GPT-5.6 Sol",
+      "coding_strength": 10,
+      "reasoning_strength": 10,
+      "research_strength": 9,
+      "writing_strength": 9,
+      "speed": 6,
+      "cost_tier": "premium",
+      "context_length": 10,
+      "reliability": 9,
+      "preferred_use_cases": ["independent judging", "critical engineering", "complex reasoning", "nuclear escalation"]
     },
     {
       "id": "gemini-2.5-flash",
@@ -110,8 +148,8 @@
       "preferred_use_cases": ["long context research", "document synthesis", "planning", "comparison"]
     },
     {
-      "id": "deepseek-chat",
-      "display_name": "DeepSeek Chat",
+      "id": "deepseek-v4-flash",
+      "display_name": "DeepSeek V4 Flash",
       "coding_strength": 8,
       "reasoning_strength": 7,
       "research_strength": 6,
@@ -120,7 +158,33 @@
       "cost_tier": "cheap",
       "context_length": 7,
       "reliability": 6,
-      "preferred_use_cases": ["budget coding", "implementation sketches", "fast alternatives"]
+      "preferred_use_cases": ["cheap discovery", "repository scanning", "budget coding", "fast alternatives"]
+    },
+    {
+      "id": "gemini-3.6-flash",
+      "display_name": "Gemini 3.6 Flash Canary",
+      "coding_strength": 9,
+      "reasoning_strength": 9,
+      "research_strength": 9,
+      "writing_strength": 8,
+      "speed": 9,
+      "cost_tier": "balanced",
+      "context_length": 10,
+      "reliability": 6,
+      "preferred_use_cases": ["experimental research", "coding canary", "long-context canary", "multimodal canary"]
+    },
+    {
+      "id": "kimi-k3",
+      "display_name": "Kimi K3 Canary",
+      "coding_strength": 9,
+      "reasoning_strength": 9,
+      "research_strength": 9,
+      "writing_strength": 8,
+      "speed": 6,
+      "cost_tier": "premium",
+      "context_length": 10,
+      "reliability": 6,
+      "preferred_use_cases": ["experimental long-horizon coding", "repository canary", "tool-use canary"]
     },
     {
       "id": "qwen-local",

@@ -102,6 +102,8 @@ def eligible(
     environ: Mapping[str, str] | None = None,
 ) -> bool:
     current = effective_health(entry, state=state, environ=environ)
+    if bool(entry.get("experimental_only")) and not experimental_override:
+        return False
     allowed = EXPERIMENTAL_ELIGIBLE_STATES if experimental_override else PRODUCTION_ELIGIBLE_STATES
     return current in allowed and str(entry.get("connector") or "") == "openrouter" and bool(entry.get("provider_model"))
 

@@ -80,6 +80,7 @@ def model_registry_for_api() -> dict[str, Any]:
                 "configured": connector_configured(item),
                 "health_state": effective_health(item, state=health),
                 "eligible": model_is_eligible(item, state=health),
+                "experimental_only": bool(item.get("experimental_only")),
             }
             for item in registry.get("models", [])
         ],
