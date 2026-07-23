@@ -25,6 +25,7 @@ flint/memory/executive_plans/
 flint/memory/missions/
 flint/memory/reality_smoke/
 flint/memory/execution_proofs/
+flint/memory/document_generation/
 flint/memory/browser_evidence/
 flint/memory/coding_evidence/
 flint/memory/semantic/
