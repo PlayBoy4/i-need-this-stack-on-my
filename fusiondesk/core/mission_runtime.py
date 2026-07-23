@@ -17,7 +17,7 @@ from typing import Any
 
 from .capability_resolver import CapabilityResolver
 from .flint_retrieval import FlintRetrieval
-from .execution import resolve_executable_model
+from .execution import resolve_executable_model, validate_model_plan
 from .mission_lifecycle import MissionLifecycle, MissionState
 from .mission_requirements import MissionRequirements, validate_compilation, validate_execution
 from .model_router import ModelRouter
@@ -860,6 +860,19 @@ class MissionRuntime:
         )
         if not compilation_validation["ok"]:
             return self._fail_requirements_before_execution(mission, compilation_validation, started)
+        model_preflight = self._model_preflight(mission, seat_plan, runtime_steps)
+        mission["model_preflight"] = model_preflight
+        mission.setdefault("progress_events", []).append(
+            self._event(
+                "model.preflight.passed" if model_preflight["ok"] else "model.preflight.failed",
+                "Assigned runtime models are eligible."
+                if model_preflight["ok"]
+                else "Execution blocked before the first runtime step because an assigned model is unavailable.",
+                failures=model_preflight.get("failures"),
+            )
+        )
+        if not model_preflight["ok"]:
+            return self._fail_model_preflight_before_execution(mission, model_preflight, started)
         self.mission_lifecycle.transition(
             mission,
             MissionState.EXECUTING,
@@ -873,6 +886,116 @@ class MissionRuntime:
             self.save_mission_memory(mission)
             return mission
         return self._finalize_mission_execution(mission, mission_execution, started)
+
+    def _model_preflight(
+        self,
+        mission: dict[str, Any],
+        seat_plan: dict[str, Any],
+        runtime_steps: list[dict[str, Any]],
+    ) -> dict[str, Any]:
+        model_steps = [
+            step for step in runtime_steps if str(step.get("step_type") or "") in {"model_call", "judge"}
+        ]
+        if not model_steps:
+            return {"ok": True, "required": False, "assignments": [], "failures": []}
+
+        worker_assignments = [
+            dict(item)
+            for item in seat_plan.get("seat_assignments") or []
+            if isinstance(item, dict) and item.get("seat") != "judge"
+        ]
+        worker_plan = {
+            **seat_plan,
+            "seat_assignments": worker_assignments,
+            "preferred_models": [
+                str(item.get("model"))
+                for item in worker_assignments
+                if item.get("model")
+            ],
+        }
+        worker_validation = (
+            validate_model_plan(worker_plan)
+            if any(step.get("step_type") == "model_call" for step in model_steps)
+            else {"ok": True, "assignments": [], "failures": []}
+        )
+
+        judge_validation = {"ok": True, "assignments": [], "failures": []}
+        if any(step.get("step_type") == "judge" for step in model_steps):
+            worker_model = next(
+                (str(item.get("model")) for item in worker_assignments if item.get("model")),
+                None,
+            )
+            judge_plan = self._judge_plan(
+                mission,
+                seat_plan,
+                self._judge_model_for_mission(mission, seat_plan),
+                worker_model=worker_model,
+            )
+            judge_validation = validate_model_plan(judge_plan)
+
+        failures = list(worker_validation.get("failures") or []) + list(judge_validation.get("failures") or [])
+        return {
+            "ok": not failures,
+            "required": True,
+            "worker": worker_validation,
+            "judge": judge_validation,
+            "assignments": list(worker_validation.get("assignments") or [])
+            + list(judge_validation.get("assignments") or []),
+            "failures": failures,
+        }
+
+    def _fail_model_preflight_before_execution(
+        self,
+        mission: dict[str, Any],
+        validation: dict[str, Any],
+        started: float,
+    ) -> dict[str, Any]:
+        mission["execution"] = {
+            "connector": "model_preflight",
+            "model": None,
+            "attempts": [],
+            "error": "MODEL_PREFLIGHT_FAILED",
+            "runtime_steps": mission.get("runtime_steps") or [],
+            "executed_capabilities": [],
+        }
+        mission["runtime_verification"] = {
+            "state": VerificationState.FAILED.value,
+            "failure_reasons": list(validation.get("failures") or []),
+            "confidence": 1.0,
+            "verified_at": utc_now(),
+        }
+        mission["verification"] = dict(mission["runtime_verification"])
+        mission["verification_status"] = {
+            "state": VerificationState.FAILED.value,
+            "verified_at": mission["verification"]["verified_at"],
+            "confidence": 1.0,
+        }
+        mission["final_answer"] = "Execution blocked because an assigned model failed preflight validation."
+        mission["verified_response"] = ""
+        mission.setdefault("failures", []).extend(
+            {
+                "type": item.get("code"),
+                "reason": item.get("message"),
+                "at": utc_now(),
+                "details": dict(item),
+            }
+            for item in validation.get("failures") or []
+        )
+        self.mission_lifecycle.transition(
+            mission,
+            MissionState.FAILED,
+            next_action="qualify or replace the unavailable model assignment",
+            reason="Model preflight failed before RuntimeDispatcher execution.",
+        )
+        mission["elapsed_ms"] = round((time.perf_counter() - started) * 1000, 2)
+        mission["proof"] = {
+            "model_preflight": validation,
+            "executed_capabilities": [],
+            "model_invoked": False,
+            "judge_invoked": False,
+        }
+        self.save_mission_memory(mission)
+        return mission
 
     def _persist_waiting_mission(
         self,

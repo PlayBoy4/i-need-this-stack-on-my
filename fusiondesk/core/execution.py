@@ -153,6 +153,85 @@ def model_registry_entry(model: str | None) -> dict[str, Any] | None:
     return dict(item) if item else None
 
 
+def validate_model_plan(plan: dict[str, Any]) -> dict[str, Any]:
+    """Validate every explicitly assigned model against one health snapshot."""
+
+    experimental_override = bool(plan.get("experimental_model_override"))
+    requested: list[dict[str, str]] = []
+    for item in plan.get("seat_assignments") or []:
+        if not isinstance(item, dict) or not item.get("model"):
+            continue
+        requested.append(
+            {
+                "seat": str(item.get("seat") or "unassigned"),
+                "model": str(item["model"]),
+            }
+        )
+    if not requested:
+        for model in plan.get("preferred_models") or []:
+            requested.append({"seat": "preferred", "model": str(model)})
+
+    health = load_health_state()
+    assignments: list[dict[str, Any]] = []
+    failures: list[dict[str, Any]] = []
+    for assignment in requested:
+        entry = model_registry_entry(assignment["model"])
+        if entry is None:
+            failures.append(
+                {
+                    "code": "MODEL_NOT_REGISTERED",
+                    "seat": assignment["seat"],
+                    "model": assignment["model"],
+                    "message": (
+                        f"Assigned model {assignment['model']} for seat {assignment['seat']} "
+                        "is absent from the execution registry."
+                    ),
+                }
+            )
+            continue
+        state = effective_health(entry, state=health)
+        executable = model_is_eligible(
+            entry,
+            experimental_override=experimental_override,
+            state=health,
+        )
+        resolved = str(entry.get("provider_model") or "")
+        result = {
+            **assignment,
+            "provider_model": resolved or None,
+            "health_state": state,
+            "configured": connector_configured(entry),
+            "eligible": executable,
+        }
+        assignments.append(result)
+        if not executable:
+            failures.append(
+                {
+                    "code": "MODEL_NOT_ELIGIBLE",
+                    **result,
+                    "message": (
+                        f"Assigned model {assignment['model']} for seat {assignment['seat']} "
+                        f"is not eligible for execution (health={state})."
+                    ),
+                }
+            )
+    if not requested:
+        failures.append(
+            {
+                "code": "MODEL_ASSIGNMENT_MISSING",
+                "seat": None,
+                "model": None,
+                "message": "The execution plan has no assigned or preferred model.",
+            }
+        )
+    return {
+        "ok": not failures,
+        "experimental_override": experimental_override,
+        "assignments": assignments,
+        "failures": failures,
+    }
+
+
 def model_max_output_tokens(model: str) -> int:
     item = _model_lookup().get(str(model).casefold()) or {}
     value = item.get("max_output_tokens", 4096)
@@ -445,10 +524,26 @@ def _classify_error_code(message: str) -> str:
 
 
 class ModelConnector(Protocol):
-    def generate(self, *, model: str, messages: list[dict[str, str]], timeout: int, max_output_tokens: int | None = None) -> str:
+    def generate(
+        self,
+        *,
+        model: str,
+        messages: list[dict[str, str]],
+        timeout: int,
+        max_output_tokens: int | None = None,
+        prevalidated_model: bool = False,
+    ) -> str:
         ...
 
-    def stream_generate(self, *, model: str, messages: list[dict[str, str]], timeout: int, max_output_tokens: int | None = None):
+    def stream_generate(
+        self,
+        *,
+        model: str,
+        messages: list[dict[str, str]],
+        timeout: int,
+        max_output_tokens: int | None = None,
+        prevalidated_model: bool = False,
+    ):
         ...
 
 
@@ -459,14 +554,22 @@ class OpenRouterConnector:
     health_probe: bool = False
     last_actual_model: str | None = None
 
-    def generate(self, *, model: str, messages: list[dict[str, str]], timeout: int, max_output_tokens: int | None = None) -> str:
+    def generate(
+        self,
+        *,
+        model: str,
+        messages: list[dict[str, str]],
+        timeout: int,
+        max_output_tokens: int | None = None,
+        prevalidated_model: bool = False,
+    ) -> str:
         api_key = (self.api_key or os.environ.get("OPENROUTER_API_KEY") or "").strip()
         if api_key.casefold().startswith("bearer "):
             api_key = api_key.split(" ", 1)[1].strip()
         if not api_key:
             raise RuntimeError("OPENROUTER_API_KEY is not configured")
 
-        provider_model = resolve_openrouter_model(model, health_probe=self.health_probe)
+        provider_model = model if prevalidated_model else resolve_openrouter_model(model, health_probe=self.health_probe)
         payload = {
             "model": provider_model,
             "messages": messages,
@@ -507,14 +610,22 @@ class OpenRouterConnector:
             raise ModelInvocationError("OpenRouter returned an empty response", code="empty")
         return text
 
-    def stream_generate(self, *, model: str, messages: list[dict[str, str]], timeout: int, max_output_tokens: int | None = None):
+    def stream_generate(
+        self,
+        *,
+        model: str,
+        messages: list[dict[str, str]],
+        timeout: int,
+        max_output_tokens: int | None = None,
+        prevalidated_model: bool = False,
+    ):
         api_key = (self.api_key or os.environ.get("OPENROUTER_API_KEY") or "").strip()
         if api_key.casefold().startswith("bearer "):
             api_key = api_key.split(" ", 1)[1].strip()
         if not api_key:
             raise RuntimeError("OPENROUTER_API_KEY is not configured")
 
-        provider_model = resolve_openrouter_model(model, health_probe=self.health_probe)
+        provider_model = model if prevalidated_model else resolve_openrouter_model(model, health_probe=self.health_probe)
         payload = {
             "model": provider_model,
             "messages": messages,
@@ -592,6 +703,8 @@ class ExecutionEngine:
                 kwargs = {"model": model, "messages": messages, "timeout": self.timeout_seconds}
                 if "max_output_tokens" in inspect.signature(connector.generate).parameters:
                     kwargs["max_output_tokens"] = self._maximum_output_tokens(plan)
+                if "prevalidated_model" in inspect.signature(connector.generate).parameters:
+                    kwargs["prevalidated_model"] = True
                 answer = connector.generate(**kwargs)
                 provider_actual_model = str(getattr(connector, "last_actual_model", None) or model)
                 latency_ms = round((time.perf_counter() - started) * 1000)
@@ -690,6 +803,8 @@ class ExecutionEngine:
                 kwargs = {"model": model, "messages": messages, "timeout": self.timeout_seconds}
                 if "max_output_tokens" in inspect.signature(connector.stream_generate).parameters:
                     kwargs["max_output_tokens"] = self._maximum_output_tokens(plan)
+                if "prevalidated_model" in inspect.signature(connector.stream_generate).parameters:
+                    kwargs["prevalidated_model"] = True
                 for text in connector.stream_generate(**kwargs):
                     answer_parts.append(text)
                     yield {"type": "token", "text": text}

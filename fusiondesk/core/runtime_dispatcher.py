@@ -398,7 +398,12 @@ class RuntimeDispatcher:
             memory_context=inputs.get("memory_context") or {"recap": prompt},
         )
         if not execution.get("ok"):
-            raise RuntimeError(execution.get("message") or "model_call failed: model runtime returned ok=false.")
+            return {
+                "_status": "failed",
+                "output": "",
+                "error": execution.get("message") or "model_call failed: model runtime returned ok=false.",
+                "proof": {"execution": execution.get("execution", {}), "ok": False},
+            }
         return {
             "output": execution.get("answer") or execution.get("message") or "",
             "proof": {"execution": execution.get("execution", {}), "ok": bool(execution.get("ok"))},
@@ -416,7 +421,16 @@ class RuntimeDispatcher:
             memory_context=inputs.get("memory_context") or {"recap": prompt},
         )
         if not execution.get("ok"):
-            raise RuntimeError(execution.get("message") or "judge failed: model runtime returned ok=false.")
+            return {
+                "_status": "failed",
+                "output": "",
+                "error": execution.get("message") or "judge failed: model runtime returned ok=false.",
+                "proof": {
+                    "execution": execution.get("execution", {}),
+                    "ok": False,
+                    "judge_evidence": dict(inputs.get("judge_evidence") or {}),
+                },
+            }
         return {
             "output": execution.get("answer") or execution.get("message") or "",
             "proof": {
