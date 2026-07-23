@@ -53,6 +53,7 @@ class ExecutiveEventStream:
     def frames(self, *, last_event_id: str | None = None) -> Iterator[SSEFrame]:
         started = time.monotonic()
         last_activity = started
+        heartbeat_emitted = False
         delivered: set[str] = set()
         resume_seen = last_event_id is None
         final_snapshot: Mapping[str, Any] | None = None
@@ -85,6 +86,7 @@ class ExecutiveEventStream:
             now = time.monotonic()
             if now - last_activity >= self.heartbeat_interval:
                 last_activity = now
+                heartbeat_emitted = True
                 yield SSEFrame(
                     "executive.heartbeat",
                     {
@@ -94,6 +96,19 @@ class ExecutiveEventStream:
                     },
                 )
             time.sleep(self.poll_interval)
+        if not heartbeat_emitted and self.maximum_seconds >= self.heartbeat_interval:
+            payload = self.snapshot_provider()
+            executive = payload.get("executive") if isinstance(payload.get("executive"), Mapping) else payload
+            state = str(executive.get("mission_state") or "")
+            if state not in TERMINAL_STATES:
+                yield SSEFrame(
+                    "executive.heartbeat",
+                    {
+                        "observed_at": utc_now(),
+                        "mission_state": state or "unknown",
+                        "source": "persisted-executive-view",
+                    },
+                )
         if final_snapshot is None:
             payload = self.snapshot_provider()
             final_snapshot = payload.get("executive") if isinstance(payload.get("executive"), Mapping) else payload
