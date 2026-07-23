@@ -20,7 +20,7 @@ from fusiondesk.core import (
 class FakeExecutionEngine:
     def execute(self, *, task, plan, memory_context=None):
         is_judge = bool(plan.get("strict_preferred_models"))
-        model = "anthropic/claude-fable-5" if is_judge else "openai/gpt-4o-mini"
+        model = "anthropic/claude-opus-4.8" if is_judge else "openai/gpt-5.6-luna"
         answer = f"{'judge' if is_judge else 'draft'} verified recommendation"
         return {
             "ok": True,
@@ -39,9 +39,9 @@ def command_center(tmp_path: Path, execution_engine=None) -> ExecutiveCommandCen
     seats_path = tmp_path / "seats.json"
     seats_path.write_text(json.dumps({
         "planner": {"model_key": "claude-sonnet"},
-        "researcher": {"model_key": "gemini-flash"},
-        "builder": {"model_key": "gpt-builder"},
-        "judge": {"model_key": "claude-judge"},
+        "researcher": {"model_key": "gemini-2.5-flash"},
+        "builder": {"model_key": "gpt-5.6-luna"},
+        "judge": {"model_key": "gpt-5.6-sol"},
     }))
     runtime = MissionRuntime(
         memory_dir=tmp_path / "missions",

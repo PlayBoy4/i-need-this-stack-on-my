@@ -23,4 +23,4 @@ def test_reality_smoke_check_reports_runtime_components():
     assert smoke["checks"]["executive_command_center"] is True
     assert smoke["checks"]["mission_runtime"] is True
     assert smoke["checks"]["runtime_dispatcher"] is True
-    assert smoke["runtime"]["judge_model"] == "claude-fable-5"
+    assert smoke["runtime"]["judge_model"] == "gpt-5.6-sol"

@@ -2,7 +2,13 @@ from __future__ import annotations
 
 import json
 
-from fusiondesk.core.execution import ExecutionEngine, load_model_registry, probe_model_health, resolve_executable_model
+from fusiondesk.core.execution import (
+    ExecutionEngine,
+    load_model_registry,
+    probe_model_health,
+    resolve_executable_model,
+    validate_model_plan,
+)
 from fusiondesk.core.mission_runtime import MissionRuntime
 from fusiondesk.core.model_health import effective_health, eligible, reconcile_registries, sanitize_error
 from fusiondesk.core.registry import ModelCatalog
@@ -23,7 +29,7 @@ class FailedProbe:
 
 
 class ProviderNormalizedConnector:
-    last_actual_model = "openai/gpt-4o-provider-normalized"
+    last_actual_model = "openai/gpt-5.6-luna-provider-normalized"
 
     def generate(self, **kwargs):
         return "OK"
@@ -43,10 +49,13 @@ def test_profile_and_execution_registry_reconcile():
 
 
 def test_gpt_profiles_have_truthful_provider_names():
-    assert registry_entry("gpt-4o")["provider_model"] == "openai/gpt-4o"
     assert registry_entry("gpt-4o-mini")["provider_model"] == "openai/gpt-4o-mini"
-    assert "gpt-4.1" in registry_entry("gpt-4o")["deprecated_aliases"]
-    assert "gpt-4.1-mini" in registry_entry("gpt-4o-mini")["deprecated_aliases"]
+    assert registry_entry("gpt-5.6-luna")["provider_model"] == "openai/gpt-5.6-luna"
+    assert registry_entry("gpt-5.6-terra")["provider_model"] == "openai/gpt-5.6-terra"
+    assert registry_entry("gpt-5.6-sol")["provider_model"] == "openai/gpt-5.6-sol"
+    assert all(item["profile_id"] != "gpt-4o" for item in load_model_registry()["models"])
+    assert resolve_executable_model("gpt-4.1") is None
+    assert resolve_executable_model("gpt-4.1-mini") is None
 
 
 def test_untested_model_is_excluded_without_experimental_override(tmp_path, monkeypatch):
@@ -79,15 +88,15 @@ def test_provider_actual_model_is_distinct_from_fallback():
         task="test provider normalization",
         plan={
             "connectors": ["openrouter"],
-            "requested_model": "gpt-4o",
-            "preferred_models": ["gpt-4o"],
+            "requested_model": "gpt-5.6-luna",
+            "preferred_models": ["gpt-5.6-luna"],
             "strict_preferred_models": True,
         },
     )
 
     truth = result["execution"]
-    assert truth["selected_model"] == "openai/gpt-4o"
-    assert truth["actual_model"] == "openai/gpt-4o-provider-normalized"
+    assert truth["selected_model"] == "openai/gpt-5.6-luna"
+    assert truth["actual_model"] == "openai/gpt-5.6-luna-provider-normalized"
     assert truth["fallback_used"] is False
     assert truth["substitution_type"] == "provider_normalization"
     assert truth["health_state"] == "healthy"
@@ -98,14 +107,14 @@ def test_failed_probe_is_unreachable_then_degraded_after_prior_success(tmp_path,
     monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-secret-value")
     monkeypatch.setenv("FUSIONDESK_MODEL_HEALTH_PATH", str(path))
 
-    first = probe_model_health("gpt-4o", connector=FailedProbe("Bearer sk-or-secret-value denied"), state_path=path)
+    first = probe_model_health("gpt-5.6-terra", connector=FailedProbe("Bearer sk-or-secret-value denied"), state_path=path)
     assert first["state"] == "unreachable"
     assert "secret-value" not in json.dumps(first)
 
-    probe_model_health("gpt-4o", connector=SuccessfulProbe(), state_path=path)
-    degraded = probe_model_health("gpt-4o", connector=FailedProbe("HTTP 503"), state_path=path)
+    probe_model_health("gpt-5.6-terra", connector=SuccessfulProbe(), state_path=path)
+    degraded = probe_model_health("gpt-5.6-terra", connector=FailedProbe("HTTP 503"), state_path=path)
     assert degraded["state"] == "degraded"
-    assert resolve_executable_model("gpt-4o") is None
+    assert resolve_executable_model("gpt-5.6-terra") is None
 
 
 def test_secret_sanitizer_never_returns_key_material(monkeypatch):
@@ -124,8 +133,8 @@ def test_judge_uses_a_healthy_independent_model(tmp_path, monkeypatch):
         json.dumps(
             {
                 "models": {
-                    "anthropic/claude-fable-5": {"state": "healthy"},
-                    "openai/gpt-4o": {"state": "healthy"},
+                    "anthropic/claude-sonnet-5": {"state": "healthy"},
+                    "openai/gpt-5.6-sol": {"state": "healthy"},
                 }
             }
         ),
@@ -137,12 +146,48 @@ def test_judge_uses_a_healthy_independent_model(tmp_path, monkeypatch):
     plan = runtime._judge_plan(
         {"user_goal": "verify"},
         {"connectors": ["openrouter"], "warnings": []},
-        "claude-fable-5",
-        worker_model="anthropic/claude-fable-5",
+        "gpt-5.6-sol",
+        worker_model="anthropic/claude-sonnet-5",
     )
 
-    assert plan["seat_assignments"][0]["model"] == "gpt-4o"
+    assert plan["seat_assignments"][0]["model"] == "gpt-5.6-sol"
     assert plan["judge_independent_candidate"] is True
+
+
+def test_experimental_canaries_require_explicit_override(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
+
+    assert resolve_executable_model("gemini-3.6-flash") is None
+    assert resolve_executable_model("kimi-k3") is None
+    assert resolve_executable_model("gemini-3.6-flash", experimental_override=True) == "google/gemini-3.6-flash"
+    assert resolve_executable_model("kimi-k3", experimental_override=True) == "moonshotai/kimi-k3"
+
+
+def test_inactive_assignment_fails_model_preflight(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test")
+
+    result = validate_model_plan(
+        {
+            "connectors": ["openrouter"],
+            "seat_assignments": [{"seat": "judge", "model": "claude-fable-5"}],
+        }
+    )
+
+    assert result["ok"] is False
+    assert result["failures"][0]["code"] == "MODEL_NOT_ELIGIBLE"
+    assert result["failures"][0]["health_state"] == "offline"
+
+
+def test_absent_assignment_fails_model_preflight():
+    result = validate_model_plan(
+        {
+            "connectors": ["openrouter"],
+            "seat_assignments": [{"seat": "builder", "model": "not-a-real-model"}],
+        }
+    )
+
+    assert result["ok"] is False
+    assert result["failures"][0]["code"] == "MODEL_NOT_REGISTERED"
 
 
 def test_local_models_remain_ineligible(monkeypatch):

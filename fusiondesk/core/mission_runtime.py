@@ -352,6 +352,7 @@ class MissionRuntime:
                             judge_model,
                             include_primary=False,
                             worker_model=worker_model,
+                            excluded_models={str(primary_model)},
                         )
                         fallback_step = {**step, "step_id": f"{step['step_id']}-fallback", "inputs": {**step["inputs"], "seat_plan": fallback_judge_plan}}
                         fallback_step["inputs"]["memory_context"] = {"recap": judge_context}
@@ -2640,6 +2641,7 @@ class MissionRuntime:
         judge_model: str,
         include_primary: bool = True,
         worker_model: str | None = None,
+        excluded_models: set[str] | None = None,
     ) -> dict[str, Any]:
         experimental_override = bool(seat_plan.get("experimental_model_override"))
         connectors = list(seat_plan.get("connectors") or [])
@@ -2657,6 +2659,15 @@ class MissionRuntime:
         ]
         if not include_primary:
             candidates = [model for model in candidates if model != judge_model]
+        excluded = {str(model).casefold() for model in excluded_models or set()}
+        if excluded:
+            candidates = [
+                model
+                for model in candidates
+                if str(model).casefold() not in excluded
+                and str(resolve_executable_model(model, experimental_override=experimental_override) or "").casefold()
+                not in excluded
+            ]
         worker_provider_model = (
             resolve_executable_model(worker_model, experimental_override=experimental_override)
             if worker_model

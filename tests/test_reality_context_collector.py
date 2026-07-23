@@ -80,7 +80,7 @@ class FakeExecutionEngine:
     def execute(self, *, task, plan, memory_context=None):
         self.calls.append({"task": task, "plan": plan, "memory_context": memory_context})
         is_judge = plan.get("strict_preferred_models")
-        model = "anthropic/claude-fable-5" if is_judge else "openai/gpt-4o-mini"
+        model = "anthropic/claude-opus-4.8" if is_judge else "openai/gpt-5.6-luna"
         answer = (
             "audit_status: FACT grounded\n"
             "repository: FACT /tmp/fusiondesk-test\n"
@@ -113,9 +113,9 @@ def _runtime(tmp_path) -> MissionRuntime:
         json.dumps(
             {
                 "planner": {"model_key": "claude-sonnet"},
-                "researcher": {"model_key": "gemini-flash"},
-                "builder": {"model_key": "gpt-builder"},
-                "judge": {"model_key": "claude-judge"},
+                "researcher": {"model_key": "gemini-2.5-flash"},
+                "builder": {"model_key": "gpt-5.6-luna"},
+                "judge": {"model_key": "gpt-5.6-sol"},
             }
         )
     )

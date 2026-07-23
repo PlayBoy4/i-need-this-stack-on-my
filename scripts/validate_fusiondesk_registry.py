@@ -20,6 +20,9 @@ SKILLS_PATH = ROOT / "fusiondesk" / "skills" / "registry.json"
 CONNECTORS_PATH = ROOT / "fusiondesk" / "connectors" / "registry.json"
 MODELS_PATH = ROOT / "fusiondesk" / "models" / "profiles.json"
 EXECUTION_MODELS_PATH = ROOT / "fusiondesk" / "registry" / "models.json"
+SEATS_PATH = ROOT / "fusiondesk" / "registry" / "seats.json"
+ROUTES_PATH = ROOT / "fusiondesk" / "registry" / "routes.json"
+COSTS_PATH = ROOT / "fusiondesk" / "registry" / "costs.json"
 TRADEMASTER_PATH = ROOT / "fusiondesk" / "modules" / "trademaster" / "manifest.json"
 SOCIAL_STUDIO_PATH = ROOT / "fusiondesk" / "modules" / "social_studio" / "manifest.json"
 NOTES_PATH = ROOT / "fusiondesk" / "references" / "tool-notes.json"
@@ -203,7 +206,7 @@ def validate_models() -> set[str]:
     return model_ids
 
 
-def validate_execution_models(model_ids: set[str]) -> None:
+def validate_execution_models(model_ids: set[str]) -> set[str]:
     profiles = load_json(MODELS_PATH).get("profiles", [])
     entries = load_json(EXECUTION_MODELS_PATH).get("models", [])
     reconciliation = reconcile_registries(profiles, entries)
@@ -218,6 +221,12 @@ def validate_execution_models(model_ids: set[str]) -> None:
 
     required = {"profile_id", "label", "seat", "provider_model", "status", "connector", "aliases"}
     seen_profiles: set[str] = set()
+    active_identities = {
+        str(value).casefold()
+        for entry in entries
+        for value in (entry.get("profile_id"), entry.get("seat"), entry.get("provider_model"))
+        if value
+    }
     for entry in entries:
         profile_id = str(entry.get("profile_id") or "")
         missing = required - entry.keys()
@@ -234,6 +243,15 @@ def validate_execution_models(model_ids: set[str]) -> None:
             raise SystemExit("gpt-4o must map exactly to openai/gpt-4o")
         if profile_id == "gpt-4o-mini" and entry["provider_model"] != "openai/gpt-4o-mini":
             raise SystemExit("gpt-4o-mini must map exactly to openai/gpt-4o-mini")
+        if entry.get("experimental_only") not in {None, True, False}:
+            raise SystemExit(f"Execution model {profile_id} has invalid experimental_only policy")
+        shadowed = {
+            str(alias).casefold()
+            for alias in entry.get("deprecated_aliases") or []
+            if str(alias).casefold() in active_identities
+        }
+        if shadowed:
+            raise SystemExit(f"Execution model {profile_id} has deprecated aliases that shadow active IDs: {sorted(shadowed)}")
 
     profile_by_id = {str(item["id"]): item for item in profiles}
     for profile_id in reconciliation["profiles_without_execution"]:
@@ -244,6 +262,42 @@ def validate_execution_models(model_ids: set[str]) -> None:
             )
     if not seen_profiles <= model_ids:
         raise SystemExit("Execution registry contains unknown model profiles")
+    return seen_profiles
+
+
+def validate_model_policy(execution_profiles: set[str]) -> None:
+    seats = load_json(SEATS_PATH)
+    unknown_seats = {
+        str(value.get("model_key"))
+        for value in seats.values()
+        if isinstance(value, dict) and value.get("model_key") not in execution_profiles
+    }
+    if unknown_seats:
+        raise SystemExit(f"Seat registry references unavailable model profiles: {sorted(unknown_seats)}")
+
+    routes = load_json(ROUTES_PATH)
+    unknown_route_seats = {
+        str(seat)
+        for route in routes.values()
+        for seat in route
+        if seat not in seats
+    }
+    if unknown_route_seats:
+        raise SystemExit(f"Route registry references undefined seats: {sorted(unknown_route_seats)}")
+
+    costs = load_json(COSTS_PATH).get("seat_distribution") or {}
+    unknown_cost_models = set(costs) - execution_profiles
+    if unknown_cost_models:
+        raise SystemExit(f"Cost policy references unavailable model profiles: {sorted(unknown_cost_models)}")
+
+    entries = load_json(EXECUTION_MODELS_PATH).get("models", [])
+    for canary in ("gemini-3.6-flash", "kimi-k3"):
+        entry = next((item for item in entries if item.get("profile_id") == canary), None)
+        if not entry or entry.get("experimental_only") is not True:
+            raise SystemExit(f"Canary model {canary} must remain experimental-only")
+    fable = next((item for item in entries if item.get("profile_id") == "claude-fable-5"), None)
+    if not fable or fable.get("status") != "offline":
+        raise SystemExit("Claude Fable 5 must remain offline until a serving provider is available")
 
 
 def validate_trademaster(skill_ids: set[str]) -> None:
@@ -280,7 +334,8 @@ def main() -> None:
     skill_ids, connector_refs = validate_skills()
     connector_ids = validate_connectors(connector_refs)
     model_ids = validate_models()
-    validate_execution_models(model_ids)
+    execution_profiles = validate_execution_models(model_ids)
+    validate_model_policy(execution_profiles)
     validate_trademaster(skill_ids)
     validate_social_studio(skill_ids, connector_ids)
     validate_notes()

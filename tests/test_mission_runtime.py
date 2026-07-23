@@ -10,9 +10,9 @@ def runtime(tmp_path) -> MissionRuntime:
     seats_path = tmp_path / "seats.json"
     seats_path.write_text(json.dumps({
         "planner": {"model_key": "claude-sonnet"},
-        "researcher": {"model_key": "gemini-flash"},
-        "builder": {"model_key": "gpt-builder"},
-        "judge": {"model_key": "claude-judge"},
+        "researcher": {"model_key": "gemini-2.5-flash"},
+        "builder": {"model_key": "gpt-5.6-luna"},
+        "judge": {"model_key": "gpt-5.6-sol"},
     }))
     return MissionRuntime(memory_dir=tmp_path / "missions", seats_path=seats_path, execution_engine=FakeExecutionEngine())
 
@@ -21,9 +21,9 @@ def runtime_with_dispatcher(tmp_path) -> MissionRuntime:
     seats_path = tmp_path / "seats.json"
     seats_path.write_text(json.dumps({
         "planner": {"model_key": "claude-sonnet"},
-        "researcher": {"model_key": "gemini-flash"},
-        "builder": {"model_key": "gpt-builder"},
-        "judge": {"model_key": "claude-judge"},
+        "researcher": {"model_key": "gemini-2.5-flash"},
+        "builder": {"model_key": "gpt-5.6-luna"},
+        "judge": {"model_key": "gpt-5.6-sol"},
     }))
     execution_engine = FakeExecutionEngine()
     model_router = ModelRouter(execution_engine=execution_engine)
@@ -50,8 +50,8 @@ class FakeSeatEngine:
             "connectors": ["openrouter", "local_filesystem"],
             "seat_assignments": [
                 {"seat": "planner", "model": "claude-sonnet", "reason": "planning"},
-                {"seat": "builder", "model": "gpt-4.1-mini", "reason": "build"},
-                {"seat": "judge", "model": "claude-fable-5", "reason": "final judge"},
+                {"seat": "builder", "model": "gpt-5.6-luna", "reason": "build"},
+                {"seat": "judge", "model": "gpt-5.6-sol", "reason": "final judge"},
             ],
             "estimated_cost_tier": "balanced",
             "confidence": 0.91,
@@ -71,17 +71,20 @@ class FakeExecutionEngine:
             attempts = []
             for model in plan.get("preferred_models", []):
                 provider_model = {
-                    "claude-fable-5": "anthropic/claude-fable-5",
-                    "gpt-4o": "openai/gpt-4o",
+                    "gpt-5.6-sol": "openai/gpt-5.6-sol",
+                    "claude-opus-4.8": "anthropic/claude-opus-4.8",
                     "gemini-2.5-flash": "google/gemini-2.5-flash",
-                    "deepseek-chat": "deepseek/deepseek-chat",
+                    "deepseek-v4-flash": "deepseek/deepseek-v4-flash",
                     "gpt-4o-mini": "openai/gpt-4o-mini",
+                    "gpt-5.6-luna": "openai/gpt-5.6-luna",
+                    "gpt-5.6-terra": "openai/gpt-5.6-terra",
+                    "claude-sonnet": "anthropic/claude-sonnet-5",
                 }[model]
-                if self.fail_fable and model == "claude-fable-5":
+                if self.fail_fable and model == "claude-opus-4.8":
                     attempts.append({"connector": "openrouter", "model": provider_model, "ok": False})
                     continue
                 attempts.append({"connector": "openrouter", "model": provider_model, "ok": True})
-                if self.soft_refuse_fable and model == "claude-fable-5":
+                if self.soft_refuse_fable and model == "claude-opus-4.8":
                     return {
                         "ok": True,
                         "message": "I can't assist with that arbitration.",
@@ -191,8 +194,8 @@ def test_seat_assignment_uses_existing_seat_registry(tmp_path):
 
     assert assignments["task-01"] == "planner"
     assert by_seat["planner"] == "claude-sonnet"
-    assert by_seat["builder"] == "gpt-builder"
-    assert by_seat["judge"] == "claude-judge"
+    assert by_seat["builder"] == "gpt-5.6-luna"
+    assert by_seat["judge"] == "gpt-5.6-sol"
 
 
 def test_memory_save_writes_real_mission_record(tmp_path):
@@ -236,31 +239,31 @@ def test_mission_engine_calls_seat_assignment_and_execution(tmp_path):
     assert execution_engine.calls[1]["plan"]["seat_assignments"] == [
         {
             "seat": "judge",
-            "model": "claude-fable-5",
-            "reason": "Judge candidate claude-fable-5 is distinct from worker model openai/gpt-4o-mini.",
+            "model": "claude-opus-4.8",
+            "reason": "Judge candidate claude-opus-4.8 is from a different provider family than worker model openai/gpt-4o-mini.",
         }
     ]
     assert execution_engine.calls[1]["plan"]["preferred_models"] == [
-        "claude-fable-5",
-        "gpt-4o",
+        "claude-opus-4.8",
+        "claude-sonnet",
         "gemini-2.5-flash",
-        "deepseek-chat",
+        "deepseek-v4-flash",
     ]
     assert execution_engine.calls[1]["plan"]["strict_preferred_models"] is True
-    assert mission["execution"]["judge_model_requested"] == "claude-fable-5"
+    assert mission["execution"]["judge_model_requested"] == "gpt-5.6-sol"
     assert mission["execution"]["draft_model_used"] == "openai/gpt-4o-mini"
-    assert mission["execution"]["judge_model_used"] == "anthropic/claude-fable-5"
+    assert mission["execution"]["judge_model_used"] == "anthropic/claude-opus-4.8"
     assert mission["execution"]["judge_enabled"] is True
     assert mission["execution"]["judge_fallback_used"] is False
     assert mission["execution"]["judge_independent"] is True
     assert "independently from worker" in mission["execution"]["judge_independence_reason"]
-    assert mission["proof"]["judge_model_used"] == "anthropic/claude-fable-5"
+    assert mission["proof"]["judge_model_used"] == "anthropic/claude-opus-4.8"
     assert mission["proof"]["memory_recall_found"] is True
-    assert any("judge answer from anthropic/claude-fable-5" in task["output"] for task in mission["tasks"] if task["seat"] == "judge")
+    assert any("judge answer from anthropic/claude-opus-4.8" in task["output"] for task in mission["tasks"] if task["seat"] == "judge")
     assert Path(mission["memory_path"]).exists()
 
 
-def test_mission_judge_falls_back_if_fable_fails(tmp_path):
+def test_mission_judge_falls_back_if_primary_independent_judge_fails(tmp_path):
     engine = MissionRuntime(
         memory_dir=tmp_path / "missions",
         seats_path=tmp_path / "seats.json",
@@ -272,12 +275,12 @@ def test_mission_judge_falls_back_if_fable_fails(tmp_path):
 
     assert mission["status"] == "complete"
     assert "FusionDesk mission proof" in mission["final_answer"]
-    assert mission["proof"]["judge_model_used"] == "openai/gpt-4o"
+    assert mission["proof"]["judge_model_used"] == "anthropic/claude-sonnet-5"
     assert mission["execution"]["draft_model_used"] == "openai/gpt-4o-mini"
-    assert mission["execution"]["judge_model_used"] == "openai/gpt-4o"
+    assert mission["execution"]["judge_model_used"] == "anthropic/claude-sonnet-5"
     assert mission["execution"]["judge_enabled"] is True
     assert mission["execution"]["judge_fallback_used"] is True
-    assert "Judge fallback used: openai/gpt-4o" in mission["execution"]["warnings"]
+    assert "Judge fallback used: anthropic/claude-sonnet-5" in mission["execution"]["warnings"]
 
 
 def test_judge_policy_selects_an_independent_model_when_primary_matches_worker(tmp_path):
@@ -286,13 +289,13 @@ def test_judge_policy_selects_an_independent_model_when_primary_matches_worker(t
     plan = engine._judge_plan(
         {"user_goal": "verify"},
         {"connectors": ["openrouter"], "warnings": []},
-        "claude-fable-5",
-        worker_model="anthropic/claude-fable-5",
+        "gpt-5.6-sol",
+        worker_model="openai/gpt-5.6-luna",
     )
 
-    assert plan["requested_model"] == "claude-fable-5"
-    assert plan["preferred_models"][0] == "gpt-4o"
-    assert plan["seat_assignments"][0]["model"] == "gpt-4o"
+    assert plan["requested_model"] == "gpt-5.6-sol"
+    assert plan["preferred_models"][0] == "claude-opus-4.8"
+    assert plan["seat_assignments"][0]["model"] == "claude-opus-4.8"
     assert plan["selection_override_type"] == "policy_restriction"
     assert plan["judge_independent_candidate"] is True
 
@@ -329,17 +332,17 @@ def test_mission_judge_falls_back_on_soft_refusal(tmp_path):
 
     assert mission["status"] == "complete"
     assert len(execution_engine.calls) == 3
-    assert execution_engine.calls[1]["plan"]["preferred_models"][0] == "claude-fable-5"
-    assert execution_engine.calls[2]["plan"]["preferred_models"][0] == "gpt-4o"
-    assert "claude-fable-5" not in execution_engine.calls[2]["plan"]["preferred_models"]
+    assert execution_engine.calls[1]["plan"]["preferred_models"][0] == "claude-opus-4.8"
+    assert execution_engine.calls[2]["plan"]["preferred_models"][0] == "claude-sonnet"
+    assert "claude-opus-4.8" not in execution_engine.calls[2]["plan"]["preferred_models"]
     assert "FusionDesk mission proof" in mission["final_answer"]
-    assert mission["proof"]["judge_model_used"] == "openai/gpt-4o"
+    assert mission["proof"]["judge_model_used"] == "anthropic/claude-sonnet-5"
     assert mission["execution"]["draft_model_used"] == "openai/gpt-4o-mini"
-    assert mission["execution"]["judge_model_used"] == "openai/gpt-4o"
+    assert mission["execution"]["judge_model_used"] == "anthropic/claude-sonnet-5"
     assert mission["execution"]["judge_enabled"] is True
     assert mission["execution"]["judge_fallback_used"] is True
-    assert "Judge soft refusal detected from anthropic/claude-fable-5" in mission["execution"]["warnings"]
-    assert "Judge fallback used: openai/gpt-4o" in mission["execution"]["warnings"]
+    assert "Judge soft refusal detected from anthropic/claude-opus-4.8" in mission["execution"]["warnings"]
+    assert "Judge fallback used: anthropic/claude-sonnet-5" in mission["execution"]["warnings"]
 
 
 def test_mission_engine_marks_execution_failure_needs_review(tmp_path):

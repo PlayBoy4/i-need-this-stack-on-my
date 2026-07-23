@@ -237,7 +237,7 @@ def test_plan_api_rejects_missing_command(tmp_path):
 class FakeExecutionEngine:
     def execute(self, *, task, plan, memory_context=None):
         is_judge = bool(plan.get("strict_preferred_models"))
-        model = "anthropic/claude-fable-5" if is_judge else "openai/gpt-4o-mini"
+        model = "anthropic/claude-opus-4.8" if is_judge else "openai/gpt-5.6-luna"
         answer = "verified planner integration"
         return {
             "ok": True,
@@ -256,9 +256,9 @@ def test_command_center_persists_plan_before_mission_execution(tmp_path):
     seats_path = tmp_path / "seats.json"
     seats_path.write_text(json.dumps({
         "planner": {"model_key": "claude-sonnet"},
-        "researcher": {"model_key": "gemini-flash"},
-        "builder": {"model_key": "gpt-builder"},
-        "judge": {"model_key": "claude-judge"},
+        "researcher": {"model_key": "gemini-2.5-flash"},
+        "builder": {"model_key": "gpt-5.6-luna"},
+        "judge": {"model_key": "gpt-5.6-sol"},
     }))
     runtime = MissionRuntime(
         memory_dir=tmp_path / "missions",

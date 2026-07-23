@@ -19,7 +19,7 @@ def test_coding_task_assignment():
     assert "github" in result["connectors"]
     assert "local_filesystem" in result["connectors"]
     assert "builder" in seats
-    assert seats["builder"] in {"claude-sonnet", "gpt-4o"}
+    assert seats["builder"] in {"gpt-5.6-luna", "gpt-5.6-terra", "claude-sonnet"}
 
 
 def test_trading_task_assignment():
@@ -34,8 +34,8 @@ def test_trading_task_assignment():
     assert "polygon_io" in result["connectors"]
     assert "agent_reach" in result["connectors"]
     assert {"researcher", "risk_checker", "judge"} <= set(seats)
-    assert seats["risk_checker"] == "deepseek-chat"
-    assert seats["judge"] == "claude-fable-5"
+    assert seats["risk_checker"] == "deepseek-v4-flash"
+    assert seats["judge"] == "gpt-5.6-sol"
 
 
 def test_marketing_task_assignment():
@@ -94,7 +94,7 @@ def test_default_seat_pool_only_uses_executable_profiles():
     )
 
     models = {assignment["model"] for assignment in result["seat_assignments"]}
-    assert not models & {"claude-opus", "gemini-2.5-pro", "qwen-local", "godmode-local"}
+    assert not models & {"gemini-2.5-pro", "qwen-local", "godmode-local", "gemini-3.6-flash", "kimi-k3"}
 
 
 def test_cheapest_mode():
@@ -107,7 +107,7 @@ def test_cheapest_mode():
 
     models = {assignment["model"] for assignment in result["seat_assignments"]}
     assert result["estimated_cost_tier"] == "cheapest"
-    assert models <= {"gpt-4o-mini", "deepseek-chat"}
+    assert models <= {"gpt-4o-mini", "deepseek-v4-flash"}
 
 
 def test_premium_mode():
@@ -120,10 +120,10 @@ def test_premium_mode():
 
     models = {assignment["model"] for assignment in result["seat_assignments"]}
     assert result["estimated_cost_tier"] == "premium"
-    assert models & {"claude-opus", "gemini-2.5-pro", "claude-fable-5"}
+    assert models & {"claude-opus-4.8", "gpt-5.6-terra", "gpt-5.6-sol"}
 
 
-def test_judge_seat_prefers_fable_5():
+def test_judge_seat_prefers_sol():
     result = engine().assign(
         task="judge this final architecture decision",
         selected_skill={
@@ -137,10 +137,10 @@ def test_judge_seat_prefers_fable_5():
     )
 
     assert result["seat_assignments"][0]["seat"] == "judge"
-    assert result["seat_assignments"][0]["model"] == "claude-fable-5"
+    assert result["seat_assignments"][0]["model"] == "gpt-5.6-sol"
 
 
-def test_risk_checker_seat_prefers_deepseek():
+def test_risk_checker_seat_prefers_deepseek_v4_flash():
     result = engine().assign(
         task="risk check this trading thesis",
         selected_skill={
@@ -154,7 +154,7 @@ def test_risk_checker_seat_prefers_deepseek():
     )
 
     assert result["seat_assignments"][0]["seat"] == "risk_checker"
-    assert result["seat_assignments"][0]["model"] == "deepseek-chat"
+    assert result["seat_assignments"][0]["model"] == "deepseek-v4-flash"
 
 
 def test_unknown_model_is_not_faked_as_a_fallback():

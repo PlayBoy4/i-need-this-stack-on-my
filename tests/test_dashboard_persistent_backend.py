@@ -21,7 +21,7 @@ class FakeModelRouter:
             "ok": True,
             "answer": "OK",
             "stage": "model_router",
-            "execution": {"model": "anthropic/claude-fable-5", "attempts": [], "fallback_used": False},
+            "execution": {"model": "openai/gpt-5.6-luna", "attempts": [], "fallback_used": False},
         }
 
 
@@ -62,17 +62,17 @@ def test_server_exposes_conventional_health_alias():
 
 def test_model_generate_response_uses_registered_model_router():
     result = model_generate_response(
-        {"model": "anthropic/claude-fable-5", "prompt": "Say OK"},
+        {"model": "openai/gpt-5.6-luna", "prompt": "Say OK"},
         model_router=FakeModelRouter(),
     )
 
     assert result == {
         "ok": True,
-        "model": "anthropic/claude-fable-5",
+        "model": "openai/gpt-5.6-luna",
         "text": "OK",
         "error": "",
         "raw": {
-            "execution": {"model": "anthropic/claude-fable-5", "attempts": [], "fallback_used": False},
+            "execution": {"model": "openai/gpt-5.6-luna", "attempts": [], "fallback_used": False},
             "stage": "model_router",
         },
         "status": "success",

@@ -12,11 +12,15 @@ from fusiondesk.core.validation_state import record_pytest_result_from_session
 TEST_HEALTH_PATH = Path(f"/tmp/fusiondesk-test-model-health-{os.getpid()}.json")
 HEALTHY_TEST_MODELS = (
     "anthropic/claude-sonnet-5",
-    "anthropic/claude-fable-5",
-    "openai/gpt-4o",
+    "anthropic/claude-opus-4.8",
     "openai/gpt-4o-mini",
+    "openai/gpt-5.6-luna",
+    "openai/gpt-5.6-terra",
+    "openai/gpt-5.6-sol",
     "google/gemini-2.5-flash",
-    "deepseek/deepseek-chat",
+    "google/gemini-3.6-flash",
+    "deepseek/deepseek-v4-flash",
+    "moonshotai/kimi-k3",
 )
 
 

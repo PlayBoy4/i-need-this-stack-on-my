@@ -33,7 +33,7 @@
       "connector": "openrouter",
       "max_output_tokens": 2048,
       "aliases": ["gpt-4o-mini", "openai/gpt-4o-mini"],
-      "deprecated_aliases": ["gpt-4.1-mini"],
+      "deprecated_aliases": [],
       "provider_documentation": "https://openrouter.ai/openai/gpt-4o-mini"
     },
     {

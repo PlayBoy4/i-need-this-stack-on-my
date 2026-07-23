@@ -85,7 +85,7 @@ class FableFailureConnector:
 
     def generate(self, *, model, messages, timeout):
         self.calls.append(model)
-        if model == "anthropic/claude-fable-5":
+        if model == "anthropic/claude-opus-4.8":
             error = RuntimeError("OpenRouter HTTP 503: unavailable")
             error.code = 503
             raise error
@@ -117,14 +117,14 @@ def test_execution_engine_uses_primary_model_first_without_fallback():
 def test_execution_engine_respects_preferred_model_before_global_fallback():
     connector = SuccessfulConnector()
     engine = ExecutionEngine(connectors={"openrouter": connector})
-    plan = {**PLAN, "preferred_models": ["claude-fable-5"]}
+    plan = {**PLAN, "preferred_models": ["claude-opus-4.8"]}
 
     result = engine.execute(task="judge this mission", plan=plan)
 
     assert result["ok"] is True
-    assert result["execution"]["model"] == "anthropic/claude-fable-5"
-    assert connector.calls == ["anthropic/claude-fable-5"]
-    assert model_status()["fallback_chain"] == ["anthropic/claude-fable-5"]
+    assert result["execution"]["model"] == "anthropic/claude-opus-4.8"
+    assert connector.calls == ["anthropic/claude-opus-4.8"]
+    assert model_status()["fallback_chain"] == ["anthropic/claude-opus-4.8"]
 
 
 def test_execution_engine_strict_preferred_models_fall_back_without_global_chain():
@@ -132,17 +132,17 @@ def test_execution_engine_strict_preferred_models_fall_back_without_global_chain
     engine = ExecutionEngine(connectors={"openrouter": connector})
     plan = {
         **PLAN,
-        "preferred_models": ["claude-fable-5", "gpt-4.1", "gemini-2.5-flash"],
+        "preferred_models": ["claude-opus-4.8", "claude-sonnet"],
         "strict_preferred_models": True,
     }
 
     result = engine.execute(task="judge this mission", plan=plan)
 
     assert result["ok"] is True
-    assert result["execution"]["model"] == "openai/gpt-4o"
-    assert connector.calls == ["anthropic/claude-fable-5", "openai/gpt-4o"]
-    assert model_status()["failed_models"] == ["anthropic/claude-fable-5"]
-    assert model_status()["fallback_chain"] == ["anthropic/claude-fable-5", "openai/gpt-4o"]
+    assert result["execution"]["model"] == "anthropic/claude-sonnet-5"
+    assert connector.calls == ["anthropic/claude-opus-4.8", "anthropic/claude-sonnet-5"]
+    assert model_status()["failed_models"] == ["anthropic/claude-opus-4.8"]
+    assert model_status()["fallback_chain"] == ["anthropic/claude-opus-4.8", "anthropic/claude-sonnet-5"]
 
 
 def test_execution_engine_falls_back_only_after_primary_failure():
@@ -189,11 +189,11 @@ def test_execution_engine_fails_over_on_429_and_timeout():
     result = engine.execute(task="write a campaign", plan=GLOBAL_FALLBACK_PLAN)
 
     assert result["ok"] is True
-    assert result["execution"]["model"] == "deepseek/deepseek-chat"
+    assert result["execution"]["model"] == "deepseek/deepseek-v4-flash"
     assert connector.calls == [
         "openai/gpt-4o-mini",
         "google/gemini-2.5-flash",
-        "deepseek/deepseek-chat",
+        "deepseek/deepseek-v4-flash",
     ]
     assert model_status()["failed_models"] == ["openai/gpt-4o-mini", "google/gemini-2.5-flash"]
 
@@ -202,10 +202,12 @@ def test_model_priority_uses_current_openrouter_models():
     assert MODEL_PRIORITY == [
         "openai/gpt-4o-mini",
         "google/gemini-2.5-flash",
-        "deepseek/deepseek-chat",
-        "openai/gpt-4o",
+        "deepseek/deepseek-v4-flash",
+        "openai/gpt-5.6-luna",
+        "openai/gpt-5.6-terra",
         "anthropic/claude-sonnet-5",
-        "anthropic/claude-fable-5",
+        "openai/gpt-5.6-sol",
+        "anthropic/claude-opus-4.8",
     ]
 
 
@@ -308,7 +310,8 @@ def test_model_registry_api_shape():
     )
     assert any(
         row["provider_model"] == "anthropic/claude-fable-5"
-        and row["health_state"] == "healthy"
+        and row["health_state"] == "offline"
+        and row["eligible"] is False
         for row in rows
     )
     assert not any(row["provider_model"] == "anthropic/claude-3.5-sonnet" for row in rows)
