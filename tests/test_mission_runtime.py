@@ -386,6 +386,81 @@ def test_mission_api_response_shape(tmp_path):
     assert isinstance(mission["results"], list)
 
 
+def test_model_preflight_blocks_invalid_assignment_before_dispatch(tmp_path):
+    seats_path = tmp_path / "seats.json"
+    seats_path.write_text(
+        json.dumps(
+            {
+                "planner": {"model_key": "missing-planner-model"},
+                "researcher": {"model_key": "missing-research-model"},
+                "builder": {"model_key": "missing-builder-model"},
+                "judge": {"model_key": "gpt-5.6-sol"},
+            }
+        )
+    )
+    execution_engine = FakeExecutionEngine()
+    engine = MissionRuntime(
+        memory_dir=tmp_path / "missions",
+        seats_path=seats_path,
+        execution_engine=execution_engine,
+    )
+
+    mission = engine.run_mission_from_executive_command_center("Draft a local implementation summary")
+
+    assert mission["current_state"] == "FAILED"
+    assert mission["execution"]["error"] == "MODEL_PREFLIGHT_FAILED"
+    assert mission["proof"]["model_invoked"] is False
+    assert execution_engine.calls == []
+
+
+def test_job_application_document_workflow_compiles_verified_artifacts(tmp_path):
+    engine = runtime(tmp_path)
+    mission = {
+        "id": "job-doc-proof",
+        "user_goal": (
+            "Research current remote healthcare roles and create a resume, professional profile, "
+            "cover letter, and application tracker."
+        ),
+        "mission_requirements": {
+            "required_capabilities": [
+                "research.search",
+                "model.reasoning",
+                "filesystem.write",
+                "filesystem.read",
+                "verification.judge",
+                "memory.write",
+            ]
+        },
+    }
+
+    steps = engine._build_runtime_steps(
+        mission,
+        {
+            "seat_assignments": [
+                {"seat": "builder", "model": "gpt-5.6-luna"},
+                {"seat": "judge", "model": "gpt-5.6-sol"},
+            ]
+        },
+    )
+
+    assert steps[0]["step_type"] == "research_search"
+    artifact_paths = [
+        step["inputs"]["path"]
+        for step in steps
+        if step["step_type"] == "file_create"
+    ]
+    assert artifact_paths == [
+        "dashboard/runtime/generated-documents/job-doc-proof/resume.md",
+        "dashboard/runtime/generated-documents/job-doc-proof/professional-profile.md",
+        "dashboard/runtime/generated-documents/job-doc-proof/cover-letter.md",
+        "dashboard/runtime/generated-documents/job-doc-proof/application-tracker.csv",
+    ]
+    assert all("content" not in step["inputs"] for step in steps if step["step_type"] == "file_create")
+    assert [step["step_type"] for step in steps].count("file_read") == 4
+    assert steps[-2]["step_type"] == "judge"
+    assert steps[-1]["step_type"] == "memory_save"
+
+
 def test_mission_api_rejects_missing_goal(tmp_path):
     result = mission_response({}, runtime=runtime(tmp_path))
 

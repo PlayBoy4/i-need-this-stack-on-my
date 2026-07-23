@@ -1572,6 +1572,129 @@ class MissionRuntime:
         )
         explicit_public_url = re.search(r"https://[^\s)]*", goal, flags=re.IGNORECASE)
 
+        job_application_document_workflow = all(
+            phrase in lowered
+            for phrase in ("resume", "cover letter", "application tracker")
+        ) and self._matches(lowered, ("professional profile", "linkedin profile", "indeed profile"))
+        if job_application_document_workflow:
+            artifact_dir = Path("dashboard") / "runtime" / "generated-documents" / mission["id"]
+            document_specs = [
+                (
+                    "resume",
+                    "resume.md",
+                    (
+                        "Create a truthful, ATS-friendly professional resume using only facts in the user's request. "
+                        "Tailor it to remote healthcare administrative roles supported by the verified research. "
+                        "Do not invent employers, dates, education, credentials, metrics, or contact details. "
+                        "Mark missing facts as [USER INPUT REQUIRED]. Return only the resume in Markdown."
+                    ),
+                ),
+                (
+                    "professional profile",
+                    "professional-profile.md",
+                    (
+                        "Create a professional LinkedIn and Indeed profile using only facts in the user's request. "
+                        "Include headline, about section, skills, and role preferences. Do not invent experience, "
+                        "credentials, education, or achievements. Mark missing facts as [USER INPUT REQUIRED]. "
+                        "Return only the profile in Markdown."
+                    ),
+                ),
+                (
+                    "cover letter",
+                    "cover-letter.md",
+                    (
+                        "Create a reusable cover-letter template for the verified remote healthcare roles. "
+                        "Use only facts in the user's request and verified research. Do not claim an application "
+                        "was submitted or invent qualifications. Mark employer-specific fields as [CUSTOMIZE]. "
+                        "Return only the cover letter in Markdown."
+                    ),
+                ),
+                (
+                    "application tracker",
+                    "application-tracker.csv",
+                    (
+                        "Create an application tracker as valid CSV. Include columns for employer, role, source URL, "
+                        "date found, date applied, status, follow-up date, contact, and notes. Add only roles supported "
+                        "by verified research; leave application-only fields blank because no applications were sent. "
+                        "Return CSV only, with no Markdown fence."
+                    ),
+                ),
+            ]
+            steps = [
+                self._runtime_step(
+                    "step-01",
+                    "research_search",
+                    "researcher",
+                    "internet_intelligence",
+                    {
+                        "query": (
+                            "current legitimate remote healthcare administrative patient scheduling "
+                            "medical records customer support jobs United States"
+                        ),
+                        "objective": "Find current roles and source URLs for a verified job-application document package.",
+                        "freshness_requirement": "CURRENT",
+                        "maximum_sources": 5,
+                        "maximum_age_days": 30,
+                    },
+                    timeout=20,
+                )
+            ]
+            step_number = 2
+            for label, filename, instruction in document_specs:
+                model_step_id = f"step-{step_number:02d}"
+                file_step_id = f"step-{step_number + 1:02d}"
+                read_step_id = f"step-{step_number + 2:02d}"
+                steps.extend(
+                    [
+                        self._runtime_step(
+                            model_step_id,
+                            "model_call",
+                            "builder",
+                            "openrouter",
+                            {
+                                "prompt": f"{instruction}\n\nUser request and supplied facts:\n{goal}",
+                                "memory_context": {"recap": self._mission_context(mission)},
+                            },
+                            timeout=90,
+                        ),
+                        self._runtime_step(
+                            file_step_id,
+                            "file_create",
+                            "builder",
+                            "filesystem",
+                            {
+                                "path": str(artifact_dir / filename),
+                                "content_from_step": model_step_id,
+                                "document_type": label,
+                            },
+                        ),
+                        self._runtime_step(
+                            read_step_id,
+                            "file_read",
+                            "reviewer",
+                            "filesystem",
+                            {"path": str(artifact_dir / filename), "document_type": label},
+                        ),
+                    ]
+                )
+                step_number += 3
+            steps.append(self._judge_runtime_step(f"step-{step_number:02d}", mission))
+            steps.append(
+                self._runtime_step(
+                    f"step-{step_number + 1:02d}",
+                    "memory_save",
+                    "memory",
+                    "filesystem",
+                    {
+                        "path": str(
+                            Path("flint") / "memory" / "document_generation" / f"{mission['id']}.json"
+                        ),
+                        "content_from_step": f"step-{step_number:02d}",
+                    },
+                )
+            )
+            return steps
+
         if "research design.md as a capability concept" in lowered and not public_research:
             return [
                 self._runtime_step("step-01", "file_read", "researcher", "filesystem", {"path": "DESIGN.md"}),
