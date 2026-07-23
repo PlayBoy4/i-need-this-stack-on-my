@@ -61,14 +61,14 @@ SEAT_TRAITS = {
     "knowledge_architect": ["context_length", "reasoning_strength", "writing_strength", "reliability"],
 }
 SEAT_MODEL_PREFERENCES = {
-    "planner": ["claude-sonnet"],
+    "planner": ["claude-sonnet", "gpt-5.6-terra"],
     "researcher": ["gemini-2.5-flash", "claude-sonnet"],
-    "builder": ["claude-sonnet", "gpt-4o"],
-    "reviewer": ["gpt-4o", "claude-sonnet"],
-    "risk_checker": ["deepseek-chat"],
-    "clarity_writer": ["gpt-4o", "claude-sonnet"],
+    "builder": ["gpt-5.6-luna", "gpt-5.6-terra", "claude-sonnet"],
+    "reviewer": ["gpt-5.6-terra", "claude-sonnet"],
+    "risk_checker": ["deepseek-v4-flash", "gpt-5.6-terra"],
+    "clarity_writer": ["gpt-5.6-luna", "claude-sonnet"],
     "evidence_checker": ["gemini-2.5-flash", "claude-sonnet"],
-    "judge": ["claude-fable-5"],
+    "judge": ["gpt-5.6-sol", "claude-opus-4.8", "claude-sonnet"],
 }
 TRAIT_ALIASES = {
     "reasoning": ["reasoning_strength"],

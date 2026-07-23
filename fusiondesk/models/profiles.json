@@ -29,19 +29,6 @@
       "preferred_use_cases": ["planning", "coding", "review", "writing", "agentic workflows"]
     },
     {
-      "id": "claude-opus-4.7",
-      "display_name": "Claude Opus 4.7",
-      "coding_strength": 9,
-      "reasoning_strength": 10,
-      "research_strength": 9,
-      "writing_strength": 10,
-      "speed": 5,
-      "cost_tier": "premium",
-      "context_length": 9,
-      "reliability": 10,
-      "preferred_use_cases": ["highest quality reasoning", "judging", "risk review", "complex synthesis"]
-    },
-    {
       "id": "claude-opus-4.8",
       "display_name": "Claude Opus 4.8",
       "coding_strength": 9,

@@ -1,6 +1,6 @@
 {
   "scout": {
-    "model_key": "deepseek-chat",
+    "model_key": "deepseek-v4-flash",
     "purpose": "cheap discovery, repo scanning, first-pass analysis"
   },
 
@@ -10,7 +10,7 @@
   },
 
   "builder": {
-    "model_key": "gpt-4o-mini",
+    "model_key": "gpt-5.6-luna",
     "purpose": "implementation, coding, UI"
   },
 
@@ -20,12 +20,12 @@
   },
 
   "judge": {
-    "model_key": "claude-fable-5",
-    "purpose": "final arbitration, conflict resolution, thesis generation"
+    "model_key": "gpt-5.6-sol",
+    "purpose": "independent arbitration, conflict resolution, verified review"
   },
 
   "nuclear": {
-    "model_key": "claude-opus",
+    "model_key": "claude-opus-4.8",
     "purpose": "critical reasoning, hardest problems"
   },
 

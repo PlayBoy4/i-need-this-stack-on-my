@@ -29,10 +29,12 @@ MODEL_REGISTRY_PATH = Path(__file__).resolve().parents[1] / "registry" / "models
 DEFAULT_MODEL_PRIORITY = [
     "openai/gpt-4o-mini",
     "google/gemini-2.5-flash",
-    "deepseek/deepseek-chat",
-    "openai/gpt-4o",
+    "deepseek/deepseek-v4-flash",
+    "openai/gpt-5.6-luna",
+    "openai/gpt-5.6-terra",
     "anthropic/claude-sonnet-5",
-    "anthropic/claude-fable-5",
+    "openai/gpt-5.6-sol",
+    "anthropic/claude-opus-4.8",
 ]
 
 

@@ -109,18 +109,6 @@
       "provider_documentation": "https://openrouter.ai/anthropic/claude-opus-4.8"
     },
     {
-      "profile_id": "claude-opus-4.7",
-      "label": "Claude Opus 4.7",
-      "seat": "claude-opus-4.7",
-      "provider_model": "anthropic/claude-opus-4.7",
-      "status": "untested",
-      "connector": "openrouter",
-      "max_output_tokens": 4096,
-      "aliases": ["opus-4.7", "anthropic/claude-opus-4.7"],
-      "deprecated_aliases": ["claude-opus"],
-      "provider_documentation": "https://openrouter.ai/anthropic/claude-opus-4.7"
-    },
-    {
       "profile_id": "claude-fable-5",
       "label": "Claude Fable 5",
       "seat": "claude-fable-5",

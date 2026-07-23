@@ -17,7 +17,7 @@ from typing import Any
 
 from .capability_resolver import CapabilityResolver
 from .flint_retrieval import FlintRetrieval
-from .execution import resolve_executable_model, validate_model_plan
+from .execution import model_registry_entry, resolve_executable_model, validate_model_plan
 from .mission_lifecycle import MissionLifecycle, MissionState
 from .mission_requirements import MissionRequirements, validate_compilation, validate_execution
 from .model_router import ModelRouter
@@ -2647,9 +2647,12 @@ class MissionRuntime:
             connectors.append("openrouter")
         candidates = [
             judge_model,
-            "gpt-4o",
+            "gpt-5.6-sol",
+            "claude-opus-4.8",
+            "claude-sonnet",
             "gemini-2.5-flash",
-            "deepseek-chat",
+            "gpt-5.6-terra",
+            "deepseek-v4-flash",
             "gpt-4o-mini",
         ]
         if not include_primary:
@@ -2659,11 +2662,15 @@ class MissionRuntime:
             if worker_model
             else None
         )
+        worker_family = self._model_family(worker_provider_model)
         preferred_models = [
             model
             for model in candidates
             if resolve_executable_model(model, experimental_override=experimental_override)
-            and resolve_executable_model(model, experimental_override=experimental_override) != worker_provider_model
+            and self._model_family(
+                resolve_executable_model(model, experimental_override=experimental_override)
+            )
+            != worker_family
         ]
         independent_available = bool(preferred_models)
         if not preferred_models:
@@ -2675,7 +2682,7 @@ class MissionRuntime:
         selected_judge_model = preferred_models[0] if preferred_models else None
         selection_overridden = selected_judge_model != judge_model
         independence_reason = (
-            f"Judge candidate {selected_judge_model} is distinct from worker model {worker_model}."
+            f"Judge candidate {selected_judge_model} is from a different provider family than worker model {worker_model}."
             if worker_model and independent_available
             else "No independent eligible Judge model is available."
             if worker_model
@@ -2709,6 +2716,14 @@ class MissionRuntime:
             "warnings": list(seat_plan.get("warnings") or []),
             "experimental_model_override": experimental_override,
         }
+
+    @staticmethod
+    def _model_family(model: str | None) -> str | None:
+        if not model:
+            return None
+        entry = model_registry_entry(model) or {}
+        provider_model = str(entry.get("provider_model") or model)
+        return provider_model.split("/", 1)[0] if "/" in provider_model else provider_model
 
     @staticmethod
     def _actual_model(execution: dict[str, Any] | None) -> str | None:

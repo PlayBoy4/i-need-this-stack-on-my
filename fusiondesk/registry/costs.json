@@ -1,10 +1,10 @@
 {
   "target_efficiency": 0.95,
   "seat_distribution": {
-    "deepseek": 0.85,
-    "sonnet": 0.10,
-    "gpt5": 0.04,
-    "fable5": 0.009,
-    "opus48": 0.001
+    "deepseek-v4-flash": 0.85,
+    "claude-sonnet": 0.10,
+    "gpt-5.6-luna": 0.04,
+    "gpt-5.6-sol": 0.009,
+    "claude-opus-4.8": 0.001
   }
 }
