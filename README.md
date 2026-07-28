@@ -22,6 +22,26 @@ dashboard/launch-dashboard.sh
 
 The launcher binds to all local interfaces so the dashboard can be reached from another device on the same network. Use the foreground command above when remote access is not required.
 
+### Open WebUI
+
+FusionDesk exposes an OpenAI-compatible transport for Open WebUI while retaining ownership of planning, mission execution, capability routing, verification, and Flint persistence.
+
+- Base URL: `http://127.0.0.1:4899/v1`
+- Model: `fusiondesk`
+- API key: optional on loopback; set `FUSIONDESK_API_KEY` when the server is reachable from another machine
+
+The compatible endpoints are `GET /v1/models` and `POST /v1/chat/completions`. The response includes a `fusiondesk` extension with command, mission, verification, persistence, and model-truth references. Mission cancellation remains lifecycle-driven and is exposed at `POST /v1/fusiondesk/missions/{mission_id}/cancel`.
+
+OpenRouter remains the default model provider. A remote or local OpenAI-compatible provider can be selected without changing Executive or Mission code:
+
+```bash
+FUSIONDESK_MODEL_PROVIDER=openai_compatible
+FUSIONDESK_OPENAI_BASE_URL=https://provider.example/v1
+FUSIONDESK_OPENAI_API_KEY=...
+```
+
+For a local endpoint that does not require a key, use `FUSIONDESK_MODEL_PROVIDER=local_openai`.
+
 For development and release validation:
 
 ```bash
