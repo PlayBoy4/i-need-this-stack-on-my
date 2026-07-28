@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from fusiondesk.core.executive_protocol import ExecutiveEvent, ExecutiveProtocol
+
 import json
 import os
 import tempfile
@@ -183,7 +185,7 @@ class MissionLifecycle:
             }
         )
         mission["status"] = LEGACY_STATUS[MissionState.CREATED]
-        self._append_event(mission, "mission.created", "Durable mission record created.")
+        self._append_event(mission, ExecutiveEvent.MISSION_CREATED, "Durable mission record created.")
         self.persist(mission)
         return mission
 
@@ -213,7 +215,7 @@ class MissionLifecycle:
         event_name = self._event_for_state(target)
         self._append_event(
             mission,
-            "mission.state.changed",
+            ExecutiveEvent.MISSION_STATE_CHANGED,
             f"Mission state changed from {current.value} to {target.value}.",
             from_state=current.value,
             to_state=target.value,
@@ -389,7 +391,7 @@ class MissionLifecycle:
             next_action=f"resume step {step_id}",
             reason=f"Approval granted by {approval['approved_by']}.",
         )
-        self._append_event(mission, "mission.resumed", f"Mission resumed from approval checkpoint {step_id}.")
+        self._append_event(mission, ExecutiveEvent.MISSION_RESUMED, f"Mission resumed from approval checkpoint {step_id}.")
         self.persist(mission)
         return mission
 
@@ -477,7 +479,7 @@ class MissionLifecycle:
                 return mission
             mission["recovery_decision"] = "verify"
             mission["next_action"] = "resume verification"
-            self._append_event(mission, "mission.recovered", "All runtime steps were already verified; resume verification.")
+            self._append_event(mission, ExecutiveEvent.MISSION_RECOVERED, "All runtime steps were already verified; resume verification.")
             self.persist(mission)
             return mission
         index, step = first_incomplete
@@ -530,7 +532,7 @@ class MissionLifecycle:
                 next_action=f"approve, reject, or cancel step {step.get('step_id')}",
                 reason="Recovered pending approval checkpoint.",
             )
-            self._append_event(mission, "mission.recovered", "Recovered mission at approval checkpoint.")
+            self._append_event(mission, ExecutiveEvent.MISSION_RECOVERED, "Recovered mission at approval checkpoint.")
             self.persist(mission)
             return mission
         safe_coding_operation = coding_operation in {
@@ -559,7 +561,7 @@ class MissionLifecycle:
         step["status"] = "pending"
         mission["recovery_decision"] = "resume"
         mission["next_action"] = f"resume step {step.get('step_id')}"
-        self._append_event(mission, "mission.recovered", f"Recovered resumable checkpoint {step.get('step_id')}.")
+        self._append_event(mission, ExecutiveEvent.MISSION_RECOVERED, f"Recovered resumable checkpoint {step.get('step_id')}.")
         self.persist(mission)
         return mission
 
@@ -650,14 +652,15 @@ class MissionLifecycle:
     @staticmethod
     def _event_for_state(state: MissionState) -> str | None:
         return {
-            MissionState.WAITING_FOR_APPROVAL: "mission.waiting.approval",
-            MissionState.COMPLETED: "mission.completed",
-            MissionState.FAILED: "mission.failed",
-            MissionState.CANCELLED: "mission.cancelled",
+            MissionState.WAITING_FOR_APPROVAL: ExecutiveEvent.MISSION_WAITING_APPROVAL,
+            MissionState.COMPLETED: ExecutiveEvent.MISSION_COMPLETED,
+            MissionState.FAILED: ExecutiveEvent.MISSION_FAILED,
+            MissionState.CANCELLED: ExecutiveEvent.MISSION_CANCELLED,
         }.get(state)
 
     @staticmethod
-    def _append_event(mission: dict[str, Any], stage: str, message: str, **metadata: Any) -> None:
+    def _append_event(mission: dict[str, Any], stage: ExecutiveEvent | str, message: str, **metadata: Any) -> None:
+        stage = ExecutiveProtocol.event_name(stage)
         event = {"at": utc_now(), "stage": stage, "type": stage, "message": message}
         event.update({key: value for key, value in metadata.items() if value is not None})
         mission.setdefault("progress_events", []).append(event)
