@@ -7,6 +7,8 @@ after the mission verification contract has marked it VERIFIED.
 
 from __future__ import annotations
 
+from fusiondesk.core.executive_protocol import ExecutiveEvent
+
 import copy
 import hashlib
 import json
@@ -237,8 +239,8 @@ class FlintRetrieval:
             "events": [
                 {
                     "at": utc_now(),
-                    "stage": "memory.retrieved",
-                    "type": "memory.retrieved",
+                    "stage": ExecutiveEvent.MEMORY_RETRIEVED.value,
+                    "type": ExecutiveEvent.MEMORY_RETRIEVED.value,
                     "message": f"Retrieved {len(results)} trusted Flint record(s).",
                     "query": query,
                     "record_ids": [item["record_id"] for item in results],

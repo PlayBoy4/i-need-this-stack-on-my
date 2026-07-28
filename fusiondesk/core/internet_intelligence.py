@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from fusiondesk.core.executive_protocol import ExecutiveEvent, ExecutiveProtocol
+
 import hashlib
 import html
 import ipaddress
@@ -485,7 +487,7 @@ class InternetIntelligence:
         }
 
     def research(self, query: ResearchQuery) -> ResearchResult:
-        events = [self._event("research.started", "Public-information research started.", query=query.query)]
+        events = [self._event(ExecutiveEvent.RESEARCH_STARTED, "Public-information research started.", query=query.query)]
         errors: list[dict[str, Any]] = []
         unknowns: list[str] = []
         candidates = [SearchCandidate(url=url, provider="direct_https") for url in self._explicit_urls(query)]
@@ -495,7 +497,7 @@ class InternetIntelligence:
             provider_used = "direct_https"
         else:
             events.append(
-                self._event("research.search.started", "Public web search started.", query=query.query)
+                self._event(ExecutiveEvent.RESEARCH_SEARCH_STARTED, "Public web search started.", query=query.query)
             )
             provider = next((item for item in self.providers if self._provider_configured(item)), None)
             provider = provider or next(iter(self.providers), None)
@@ -505,12 +507,12 @@ class InternetIntelligence:
                 unknowns.append(message)
                 events.append(
                     self._event(
-                        "research.search.failed",
+                        ExecutiveEvent.RESEARCH_SEARCH_FAILED,
                         message,
                         code=ProviderState.MISSING_CONFIGURATION.value,
                     )
                 )
-                events.append(self._event("research.failed", message, code=ProviderState.MISSING_CONFIGURATION.value))
+                events.append(self._event(ExecutiveEvent.RESEARCH_FAILED, message, code=ProviderState.MISSING_CONFIGURATION.value))
                 return ResearchResult(
                     query=query.query,
                     sources=(),
@@ -526,7 +528,7 @@ class InternetIntelligence:
             provider_used = provider.provider_id
             events.append(
                 self._event(
-                    "research.search.provider.selected",
+                    ExecutiveEvent.RESEARCH_SEARCH_PROVIDER_SELECTED,
                     f"Selected {provider_used} for public source discovery.",
                     provider=provider_used,
                     query=query.query,
@@ -537,7 +539,7 @@ class InternetIntelligence:
                 model_truth = dict(self._provider_status(provider).get("model_truth") or {})
                 events.append(
                     self._event(
-                        "research.search.results.received",
+                        ExecutiveEvent.RESEARCH_SEARCH_RESULTS_RECEIVED,
                         f"Search provider returned {len(candidates)} candidate source(s).",
                         provider=provider.provider_id,
                         result_count=len(candidates),
@@ -547,21 +549,21 @@ class InternetIntelligence:
                 message = str(exc)
                 errors.append({"code": exc.state.value, "provider": provider.provider_id, "message": message})
                 event_name = {
-                    ProviderState.RATE_LIMITED: "research.search.rate_limited",
-                    ProviderState.AUTH_FAILED: "research.search.auth_failed",
-                    ProviderState.EGRESS_BLOCKED: "research.search.egress_blocked",
-                }.get(exc.state, "research.search.failed")
+                    ProviderState.RATE_LIMITED: ExecutiveEvent.RESEARCH_SEARCH_RATE_LIMITED,
+                    ProviderState.AUTH_FAILED: ExecutiveEvent.RESEARCH_SEARCH_AUTH_FAILED,
+                    ProviderState.EGRESS_BLOCKED: ExecutiveEvent.RESEARCH_SEARCH_EGRESS_BLOCKED,
+                }.get(exc.state, ExecutiveEvent.RESEARCH_SEARCH_FAILED)
                 events.append(self._event(event_name, message, provider=provider.provider_id, code=exc.state.value))
-                if event_name != "research.search.failed":
+                if event_name != ExecutiveEvent.RESEARCH_SEARCH_FAILED:
                     events.append(
                         self._event(
-                            "research.search.failed",
+                            ExecutiveEvent.RESEARCH_SEARCH_FAILED,
                             message,
                             provider=provider.provider_id,
                             code=exc.state.value,
                         )
                     )
-                events.append(self._event("research.failed", message, provider=provider.provider_id))
+                events.append(self._event(ExecutiveEvent.RESEARCH_FAILED, message, provider=provider.provider_id))
                 return ResearchResult(
                     query=query.query,
                     sources=(),
@@ -586,13 +588,13 @@ class InternetIntelligence:
                 )
                 events.append(
                     self._event(
-                        "research.search.failed",
+                        ExecutiveEvent.RESEARCH_SEARCH_FAILED,
                         message,
                         provider=provider.provider_id,
                         code=ProviderState.PROVIDER_ERROR.value,
                     )
                 )
-                events.append(self._event("research.failed", message, provider=provider.provider_id))
+                events.append(self._event(ExecutiveEvent.RESEARCH_FAILED, message, provider=provider.provider_id))
                 return ResearchResult(
                     query=query.query,
                     sources=(),
@@ -608,7 +610,7 @@ class InternetIntelligence:
 
         events.append(
             self._event(
-                "research.provider.selected",
+                ExecutiveEvent.RESEARCH_PROVIDER_SELECTED,
                 f"Selected {provider_used} for read-only research.",
                 provider=provider_used,
             )
@@ -623,7 +625,7 @@ class InternetIntelligence:
             seen_urls.add(normalized_url)
             events.append(
                 self._event(
-                    "research.source.discovered",
+                    ExecutiveEvent.RESEARCH_SOURCE_DISCOVERED,
                     "Public source discovered.",
                     url=normalized_url,
                     provider=candidate.provider or provider_used,
@@ -636,7 +638,7 @@ class InternetIntelligence:
                 code = getattr(exc, "code", "RETRIEVAL_FAILED")
                 errors.append({"code": code, "url": normalized_url, "message": str(exc)})
                 events.append(
-                    self._event("research.source.rejected", str(exc), url=normalized_url, code=code)
+                    self._event(ExecutiveEvent.RESEARCH_SOURCE_REJECTED, str(exc), url=normalized_url, code=code)
                 )
                 continue
             source = replace(
@@ -653,7 +655,7 @@ class InternetIntelligence:
             sources.append(source)
             events.append(
                 self._event(
-                    "research.source.retrieved",
+                    ExecutiveEvent.RESEARCH_SOURCE_RETRIEVED,
                     "Public source retrieved with provenance.",
                     source_id=source.source_id,
                     url=source.url,
@@ -668,7 +670,7 @@ class InternetIntelligence:
             if provider_used != "direct_https":
                 events.append(
                     self._event(
-                        "research.search.completed",
+                        ExecutiveEvent.RESEARCH_SEARCH_COMPLETED,
                         f"Search completed with {len(sources)} safely retrieved source(s).",
                         provider=provider_used,
                         source_count=len(sources),
@@ -676,7 +678,7 @@ class InternetIntelligence:
                 )
             events.append(
                 self._event(
-                    "research.completed",
+                    ExecutiveEvent.RESEARCH_COMPLETED,
                     f"Research completed with {len(sources)} retrieved source(s).",
                     source_count=len(sources),
                 )
@@ -687,13 +689,13 @@ class InternetIntelligence:
             if provider_used != "direct_https":
                 events.append(
                     self._event(
-                        "research.search.failed",
+                        ExecutiveEvent.RESEARCH_SEARCH_FAILED,
                         message,
                         provider=provider_used,
                         code=ProviderState.PROVIDER_ERROR.value,
                     )
                 )
-            events.append(self._event("research.failed", message))
+            events.append(self._event(ExecutiveEvent.RESEARCH_FAILED, message))
         return ResearchResult(
             query=query.query,
             sources=tuple(sources),
@@ -914,7 +916,7 @@ class InternetIntelligence:
             ]
         events = [
             self._event(
-                "research.finding.created",
+                ExecutiveEvent.RESEARCH_FINDING_CREATED,
                 "Evidence-backed research finding created.",
                 finding_id=finding.finding_id,
                 classification=finding.classification,
@@ -923,7 +925,7 @@ class InternetIntelligence:
         ]
         events.extend(
             self._event(
-                "research.contradiction.detected",
+                ExecutiveEvent.RESEARCH_CONTRADICTION_DETECTED,
                 "Conflicting findings require resolution.",
                 contradiction_id=item["contradiction_id"],
             )
@@ -1097,7 +1099,8 @@ class InternetIntelligence:
         return next((state for state in priority if state in states), ProviderState.PROVIDER_ERROR.value)
 
     @staticmethod
-    def _event(stage: str, message: str, **details: Any) -> dict[str, Any]:
+    def _event(stage: ExecutiveEvent | str, message: str, **details: Any) -> dict[str, Any]:
+        stage = ExecutiveProtocol.event_name(stage)
         return {"at": utc_now(), "stage": stage, "type": stage, "message": message, **details}
 
 

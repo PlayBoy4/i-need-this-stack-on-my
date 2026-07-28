@@ -6,6 +6,8 @@ animate, or own UI. Future renderers should consume PresenceEvent records.
 
 from __future__ import annotations
 
+from fusiondesk.core.executive_protocol import ExecutiveEvent
+
 import uuid
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
@@ -62,76 +64,76 @@ class PresenceEngine:
     """Maps Fusion system facts into canonical presence events."""
 
     MISSION_STAGE_MAP = {
-        "command.received": ("understanding", "mission", "info"),
-        "command.interpreted": ("thinking", "mission", "info"),
-        "command.routed": ("planning", "mission", "info"),
-        "command.completed": ("complete", "mission", "info"),
-        "command.failed": ("failed", "mission", "error"),
-        "planner.started": ("planning", "mission", "info"),
-        "planner.researching": ("researching", "mission", "info"),
-        "planner.capability_analysis": ("thinking", "mission", "info"),
-        "planner.recommendation_created": ("context_ready", "mission", "info"),
-        "planner.failed": ("failed", "mission", "error"),
-        "mission.created": ("mission_active", "mission", "info"),
-        "mission.requirements.created": ("planning", "mission", "info"),
-        "mission.requirements.validated": ("verified", "mission", "info"),
-        "mission.requirements.failed": ("failed", "mission", "error"),
-        "mission.compilation.validated": ("assigned", "mission", "info"),
-        "mission.compilation.failed": ("failed", "mission", "error"),
-        "research.provenance.required": ("researching", "mission", "info"),
-        "research.provenance.missing": ("failed", "mission", "error"),
-        "capability.proof.rehydrated": ("context_ready", "mission", "info"),
-        "capability.proof.stale": ("degraded", "mission", "warning"),
-        "reality_context.collected": ("context_ready", "mission", "info"),
-        "workflow.generated": ("planning", "mission", "info"),
-        "capability.resolving": ("understanding", "mission", "info"),
-        "capability.discovery.started": ("understanding", "mission", "info"),
-        "capability.match.found": ("thinking", "mission", "info"),
-        "capability.selected": ("thinking", "mission", "info"),
-        "capability.fallback.selected": ("thinking", "mission", "warning"),
-        "capability.unavailable": ("degraded", "mission", "warning"),
-        "capability.execution.ready": ("assigned", "mission", "info"),
-        "research.started": ("researching", "mission", "info"),
-        "research.completed": ("context_ready", "mission", "info"),
-        "memory.retrieved": ("memory_active", "mission", "info"),
-        "seat.assigned": ("assigned", "mission", "info"),
+        ExecutiveEvent.COMMAND_RECEIVED: ("understanding", "mission", "info"),
+        ExecutiveEvent.COMMAND_INTERPRETED: ("thinking", "mission", "info"),
+        ExecutiveEvent.COMMAND_ROUTED: ("planning", "mission", "info"),
+        ExecutiveEvent.COMMAND_COMPLETED: ("complete", "mission", "info"),
+        ExecutiveEvent.COMMAND_FAILED: ("failed", "mission", "error"),
+        ExecutiveEvent.PLANNER_STARTED: ("planning", "mission", "info"),
+        ExecutiveEvent.PLANNER_RESEARCHING: ("researching", "mission", "info"),
+        ExecutiveEvent.PLANNER_CAPABILITY_ANALYSIS: ("thinking", "mission", "info"),
+        ExecutiveEvent.PLANNER_RECOMMENDATION_CREATED: ("context_ready", "mission", "info"),
+        ExecutiveEvent.PLANNER_FAILED: ("failed", "mission", "error"),
+        ExecutiveEvent.MISSION_CREATED: ("mission_active", "mission", "info"),
+        ExecutiveEvent.MISSION_REQUIREMENTS_CREATED: ("planning", "mission", "info"),
+        ExecutiveEvent.MISSION_REQUIREMENTS_VALIDATED: ("verified", "mission", "info"),
+        ExecutiveEvent.MISSION_REQUIREMENTS_FAILED: ("failed", "mission", "error"),
+        ExecutiveEvent.MISSION_COMPILATION_VALIDATED: ("assigned", "mission", "info"),
+        ExecutiveEvent.MISSION_COMPILATION_FAILED: ("failed", "mission", "error"),
+        ExecutiveEvent.RESEARCH_PROVENANCE_REQUIRED: ("researching", "mission", "info"),
+        ExecutiveEvent.RESEARCH_PROVENANCE_MISSING: ("failed", "mission", "error"),
+        ExecutiveEvent.CAPABILITY_PROOF_REHYDRATED: ("context_ready", "mission", "info"),
+        ExecutiveEvent.CAPABILITY_PROOF_STALE: ("degraded", "mission", "warning"),
+        ExecutiveEvent.REALITY_CONTEXT_COLLECTED: ("context_ready", "mission", "info"),
+        ExecutiveEvent.WORKFLOW_GENERATED: ("planning", "mission", "info"),
+        ExecutiveEvent.CAPABILITY_RESOLVING: ("understanding", "mission", "info"),
+        ExecutiveEvent.CAPABILITY_DISCOVERY_STARTED: ("understanding", "mission", "info"),
+        ExecutiveEvent.CAPABILITY_MATCH_FOUND: ("thinking", "mission", "info"),
+        ExecutiveEvent.CAPABILITY_SELECTED: ("thinking", "mission", "info"),
+        ExecutiveEvent.CAPABILITY_FALLBACK_SELECTED: ("thinking", "mission", "warning"),
+        ExecutiveEvent.CAPABILITY_UNAVAILABLE: ("degraded", "mission", "warning"),
+        ExecutiveEvent.CAPABILITY_EXECUTION_READY: ("assigned", "mission", "info"),
+        ExecutiveEvent.RESEARCH_STARTED: ("researching", "mission", "info"),
+        ExecutiveEvent.RESEARCH_COMPLETED: ("context_ready", "mission", "info"),
+        ExecutiveEvent.MEMORY_RETRIEVED: ("memory_active", "mission", "info"),
+        ExecutiveEvent.SEAT_ASSIGNED: ("assigned", "mission", "info"),
         "model.selected": ("model_selected", "mission", "info"),
-        "step.started": ("executing", "mission", "info"),
-        "execution.started": ("executing", "mission", "info"),
-        "execution.completed": ("responding", "mission", "info"),
-        "execution.failed": ("failed", "mission", "error"),
-        "approval.required": ("waiting_for_approval", "mission", "warning"),
-        "runtime.called": ("runtime_active", "mission", "info"),
-        "artifact.created": ("artifact_ready", "mission", "info"),
-        "step.completed": ("executing", "mission", "info"),
-        "judge.started": ("judging", "mission", "info"),
-        "judge.running": ("judging", "mission", "info"),
-        "judge.completed": ("judged", "mission", "info"),
-        "verification.started": ("verifying", "mission", "info"),
-        "verification.evidence.collected": ("verifying", "mission", "info"),
-        "verification.passed": ("verified", "mission", "info"),
-        "verification.failed": ("failed", "mission", "error"),
-        "verification.requires_review": ("waiting_for_review", "mission", "warning"),
-        "memory.saved": ("memory_active", "mission", "info"),
-        "memory.recalled": ("memory_active", "mission", "info"),
-        "memory.indexed": ("complete", "mission", "info"),
-        "memory.index.failed": ("degraded", "mission", "warning"),
-        "memory.recall_failed": ("degraded", "mission", "warning"),
-        "mission.completed": ("complete", "mission", "info"),
-        "mission.failed": ("failed", "mission", "error"),
-        "response.ready": ("responding", "mission", "info"),
-        "response.requires_review": ("waiting_for_review", "mission", "warning"),
-        "design.tokens.validation.started": ("verifying", "mission", "info"),
-        "design.tokens.validation.completed": ("verified", "mission", "info"),
-        "design.component.validation.completed": ("verified", "mission", "info"),
-        "design.accessibility.started": ("verifying", "mission", "info"),
-        "design.accessibility.completed": ("verified", "mission", "info"),
-        "design.baseline.capture.started": ("executing", "mission", "info"),
-        "design.baseline.capture.completed": ("artifact_ready", "mission", "info"),
-        "design.visual_diff.completed": ("verifying", "mission", "info"),
-        "design.review.started": ("judging", "mission", "info"),
-        "design.review.completed": ("complete", "mission", "info"),
-        "design.review.failed": ("failed", "mission", "error"),
+        ExecutiveEvent.STEP_STARTED: ("executing", "mission", "info"),
+        ExecutiveEvent.EXECUTION_STARTED: ("executing", "mission", "info"),
+        ExecutiveEvent.EXECUTION_COMPLETED: ("responding", "mission", "info"),
+        ExecutiveEvent.EXECUTION_FAILED: ("failed", "mission", "error"),
+        ExecutiveEvent.APPROVAL_REQUIRED: ("waiting_for_approval", "mission", "warning"),
+        ExecutiveEvent.RUNTIME_CALLED: ("runtime_active", "mission", "info"),
+        ExecutiveEvent.ARTIFACT_CREATED: ("artifact_ready", "mission", "info"),
+        ExecutiveEvent.STEP_COMPLETED: ("executing", "mission", "info"),
+        ExecutiveEvent.JUDGE_STARTED: ("judging", "mission", "info"),
+        ExecutiveEvent.JUDGE_RUNNING: ("judging", "mission", "info"),
+        ExecutiveEvent.JUDGE_COMPLETED: ("judged", "mission", "info"),
+        ExecutiveEvent.VERIFICATION_STARTED: ("verifying", "mission", "info"),
+        ExecutiveEvent.VERIFICATION_EVIDENCE_COLLECTED: ("verifying", "mission", "info"),
+        ExecutiveEvent.VERIFICATION_PASSED: ("verified", "mission", "info"),
+        ExecutiveEvent.VERIFICATION_FAILED: ("failed", "mission", "error"),
+        ExecutiveEvent.VERIFICATION_REQUIRES_REVIEW: ("waiting_for_review", "mission", "warning"),
+        ExecutiveEvent.MEMORY_SAVED: ("memory_active", "mission", "info"),
+        ExecutiveEvent.MEMORY_RECALLED: ("memory_active", "mission", "info"),
+        ExecutiveEvent.MEMORY_INDEXED: ("complete", "mission", "info"),
+        ExecutiveEvent.MEMORY_INDEX_FAILED: ("degraded", "mission", "warning"),
+        ExecutiveEvent.MEMORY_RECALL_FAILED: ("degraded", "mission", "warning"),
+        ExecutiveEvent.MISSION_COMPLETED: ("complete", "mission", "info"),
+        ExecutiveEvent.MISSION_FAILED: ("failed", "mission", "error"),
+        ExecutiveEvent.RESPONSE_READY: ("responding", "mission", "info"),
+        ExecutiveEvent.RESPONSE_REQUIRES_REVIEW: ("waiting_for_review", "mission", "warning"),
+        ExecutiveEvent.DESIGN_TOKENS_VALIDATION_STARTED: ("verifying", "mission", "info"),
+        ExecutiveEvent.DESIGN_TOKENS_VALIDATION_COMPLETED: ("verified", "mission", "info"),
+        ExecutiveEvent.DESIGN_COMPONENT_VALIDATION_COMPLETED: ("verified", "mission", "info"),
+        ExecutiveEvent.DESIGN_ACCESSIBILITY_STARTED: ("verifying", "mission", "info"),
+        ExecutiveEvent.DESIGN_ACCESSIBILITY_COMPLETED: ("verified", "mission", "info"),
+        ExecutiveEvent.DESIGN_BASELINE_CAPTURE_STARTED: ("executing", "mission", "info"),
+        ExecutiveEvent.DESIGN_BASELINE_CAPTURE_COMPLETED: ("artifact_ready", "mission", "info"),
+        ExecutiveEvent.DESIGN_VISUAL_DIFF_COMPLETED: ("verifying", "mission", "info"),
+        ExecutiveEvent.DESIGN_REVIEW_STARTED: ("judging", "mission", "info"),
+        ExecutiveEvent.DESIGN_REVIEW_COMPLETED: ("complete", "mission", "info"),
+        ExecutiveEvent.DESIGN_REVIEW_FAILED: ("failed", "mission", "error"),
     }
     VOICE_STATE_MAP = {
         "idle": ("voice_idle", "info"),
@@ -143,11 +145,15 @@ class PresenceEngine:
         "unavailable": ("voice_unavailable", "warning"),
     }
     RUNTIME_STATUS_MAP = {
-        "pending": ("runtime_pending", "info"),
-        "running": ("runtime_active", "info"),
-        "completed": ("runtime_complete", "info"),
-        "waiting_for_approval": ("waiting_for_approval", "warning"),
-        "failed": ("runtime_failed", "error"),
+        "pending": ("runtime_pending", "info", ExecutiveEvent.RUNTIME_PENDING),
+        "running": ("runtime_active", "info", ExecutiveEvent.RUNTIME_RUNNING),
+        "completed": ("runtime_complete", "info", ExecutiveEvent.RUNTIME_COMPLETED),
+        "waiting_for_approval": (
+            "waiting_for_approval",
+            "warning",
+            ExecutiveEvent.RUNTIME_WAITING_FOR_APPROVAL,
+        ),
+        "failed": ("runtime_failed", "error", ExecutiveEvent.RUNTIME_FAILED),
     }
 
     def __init__(self, *, state: PresenceState | None = None):
@@ -196,9 +202,9 @@ class PresenceEngine:
         return event
 
     def ingest_mission_event(self, event: dict[str, Any], *, mission_id: str | None = None) -> PresenceEvent:
-        stage = str(event.get("stage") or event.get("event_type") or "mission.event")
+        stage = str(event.get("stage") or event.get("event_type") or ExecutiveEvent.MISSION_EVENT)
         state, source, severity = self.MISSION_STAGE_MAP.get(stage, ("mission_active", "mission", "info"))
-        if stage == "mission.state.changed" and event.get("to_state"):
+        if stage == ExecutiveEvent.MISSION_STATE_CHANGED and event.get("to_state"):
             lifecycle_state = str(event.get("to_state")).casefold()
             if lifecycle_state == "completed":
                 state, severity = "complete", "info"
@@ -230,7 +236,7 @@ class PresenceEngine:
         status = "healthy" if ok is True else "degraded" if ok is False else "unknown"
         severity = "info" if status == "healthy" else "warning" if status == "degraded" else "info"
         return self.transition(
-            event_type="health.updated",
+            event_type=ExecutiveEvent.HEALTH_UPDATED.value,
             source="health",
             state=status,
             severity=severity,
@@ -248,7 +254,7 @@ class PresenceEngine:
     def ingest_voice_state(self, voice_state: str, *, message: str = "", metadata: dict[str, Any] | None = None) -> PresenceEvent:
         state, severity = self.VOICE_STATE_MAP.get(str(voice_state or "").casefold(), ("voice_unknown", "warning"))
         return self.transition(
-            event_type="voice.updated",
+            event_type=ExecutiveEvent.VOICE_UPDATED.value,
             source="voice",
             state=state,
             severity=severity,
@@ -258,10 +264,13 @@ class PresenceEngine:
 
     def ingest_runtime_step(self, step: dict[str, Any], *, mission_id: str | None = None) -> PresenceEvent:
         status = str(step.get("status") or "pending")
-        state, severity = self.RUNTIME_STATUS_MAP.get(status, ("runtime_unknown", "warning"))
+        state, severity, event_type = self.RUNTIME_STATUS_MAP.get(
+            status,
+            ("runtime_unknown", "warning", f"runtime.{status}"),
+        )
         step_type = str(step.get("step_type") or "runtime")
         return self.transition(
-            event_type=f"runtime.{status}",
+            event_type=event_type,
             source="runtime",
             state=state,
             severity=severity,

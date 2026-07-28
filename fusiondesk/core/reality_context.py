@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from fusiondesk.core.executive_protocol import ExecutiveEvent
+
 import json
 import os
 import re
@@ -797,7 +799,7 @@ class RealityContextCollector:
         rows = []
         for line in text.splitlines()[-200:]:
             lowered = line.casefold()
-            if "mission.failed" in lowered or "error" in lowered or "traceback" in lowered:
+            if ExecutiveEvent.MISSION_FAILED in lowered or "error" in lowered or "traceback" in lowered:
                 rows.append(redact_secrets(line)[:1000])
         return rows[-20:]
 
