@@ -32,6 +32,7 @@ from .executive_command import (
     RiskLevel,
 )
 from .executive_command_center import ExecutiveCommandCenter
+from .executive_protocol import ExecutiveEvent, ExecutiveEventMetadata, ExecutiveProtocol
 from .executive_planner import (
     CapabilityOfficeProjection,
     EngineeringOfficeProjection,
@@ -53,6 +54,8 @@ from .executive_view import (
     VoiceCommandContract,
 )
 from .executive_event_stream import ExecutiveEventStream, SSEFrame
+from .execution_plan import ExecutionPlan, ExecutionPlanValidation, ExecutionStage
+from .execution_planner import ExecutionPlanner
 from .accessibility_verifier import AccessibilityCheck, AccessibilityVerifier
 from .design_quality import DesignQualityReview, DesignRubricResult
 from .design_tokens import DesignTokenValidation, DesignTokenValidator, DesignValidationIssue
@@ -117,6 +120,9 @@ __all__ = [
     "CapabilityOfficeState",
     "EngineeringOfficeState",
     "ExecutiveCommandCenter",
+    "ExecutiveEvent",
+    "ExecutiveEventMetadata",
+    "ExecutiveProtocol",
     "ExecutiveCommand",
     "ExecutiveResponse",
     "ExecutiveRouteDecision",
@@ -140,6 +146,10 @@ __all__ = [
     "DesignTokenValidator",
     "DesignValidationIssue",
     "ExecutionEngine",
+    "ExecutionPlan",
+    "ExecutionPlanner",
+    "ExecutionPlanValidation",
+    "ExecutionStage",
     "FailureReason",
     "FlintRetrieval",
     "FindingClassification",
