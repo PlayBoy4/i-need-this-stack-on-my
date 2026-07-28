@@ -6,6 +6,10 @@ const state = {
   activeIncident: null,
   lastAnnouncementKey: null,
   activeSidebarPanel: "conversation",
+  operationsMissionId: null,
+  selectedOperationsEventId: null,
+  operationsEventQueue: [],
+  operationsFrameTimer: null,
 };
 
 const $ = (id) => document.getElementById(id);
@@ -269,19 +273,30 @@ async function loadExecutiveViewByMission(missionId) {
   startExecutiveEventStream(null, missionId);
 }
 
-function startExecutiveEventStream(commandId, missionId) {
+function startExecutiveEventStream(commandId, missionId, { fromBeginning = false } = {}) {
   if (!window.EventSource) return;
   if (state.executiveEventSource) state.executiveEventSource.close();
-  const query = commandId
-    ? `?command_id=${encodeURIComponent(commandId)}`
-    : missionId
-      ? `?mission_id=${encodeURIComponent(missionId)}`
-      : "";
-  const source = new EventSource(`/api/executive/events${query}`);
+  const parameters = new URLSearchParams();
+  if (commandId) parameters.set("command_id", commandId);
+  else if (missionId) parameters.set("mission_id", missionId);
+  const timeline = state.executiveView?.timeline || [];
+  const lastEventId = timeline[timeline.length - 1]?.event_id;
+  if (lastEventId && !fromBeginning) parameters.set("last_event_id", lastEventId);
+  const query = parameters.toString();
+  const source = new EventSource(`/api/executive/events${query ? `?${query}` : ""}`);
   state.executiveEventSource = source;
+  source.addEventListener("executive.event", (event) => {
+    try {
+      const timelineEvent = JSON.parse(event.data);
+      mergeExecutiveTimelineEvent(timelineEvent);
+      queueOperationsEvent(timelineEvent);
+    } catch (error) {
+      console.warn("[FusionDeskTrace] invalid Executive event", error);
+    }
+  });
   source.addEventListener("executive.snapshot", (event) => {
     try {
-      renderExecutiveView(JSON.parse(event.data));
+      renderExecutiveView(JSON.parse(event.data), { operationsFromStream: true });
     } finally {
       source.close();
       if (state.executiveEventSource === source) state.executiveEventSource = null;
@@ -293,7 +308,35 @@ function startExecutiveEventStream(commandId, missionId) {
   };
 }
 
-function renderExecutiveView(executive) {
+function mergeExecutiveTimelineEvent(event) {
+  if (!event?.event_id) return false;
+  const executive = state.executiveView || {};
+  const timeline = [...(executive.timeline || [])];
+  const existingIndex = timeline.findIndex((item) => item.event_id === event.event_id);
+  if (existingIndex >= 0 && JSON.stringify(timeline[existingIndex]) === JSON.stringify(event)) return false;
+  if (existingIndex >= 0) timeline[existingIndex] = event;
+  else timeline.push(event);
+  const updated = { ...executive, timeline };
+  if (event.source_event === "mission.state.changed" && event.status) {
+    updated.mission_state = event.status;
+  }
+  state.executiveView = updated;
+  renderMissionTimeline(timeline);
+  renderRecentActivity(timeline);
+  renderAlphaMission(updated);
+  renderArtifacts(updated);
+  return true;
+}
+
+function renderExecutiveView(executive, { operationsFromStream = false } = {}) {
+  const missionId = executive.current_mission?.id || null;
+  if (state.operationsMissionId !== missionId) {
+    state.operationsMissionId = missionId;
+    state.selectedOperationsEventId = null;
+    state.operationsEventQueue = [];
+    clearTimeout(state.operationsFrameTimer);
+    state.operationsFrameTimer = null;
+  }
   state.executiveView = executive;
   const mission = executive.current_mission || {};
   const health = executive.system_health || {};
@@ -313,6 +356,8 @@ function renderExecutiveView(executive) {
   renderAlphaMission(executive);
   announceExecutiveViewState(executive);
   renderMissionTimeline(executive.timeline || []);
+  renderExecutionPlan(executive.execution_plan || {});
+  if (operationsFromStream) renderExecutiveOperations(executive.timeline || []);
   renderResearchOffice(executive.research_office || {});
   renderCapabilityOffice(executive.capability_office || {});
   renderRecommendationPanel(executive.recommendations || []);
@@ -320,6 +365,31 @@ function renderExecutiveView(executive) {
   renderMissionProgress(executive.runtime_activity || []);
   renderArtifacts(executive);
   renderContextPanel(executive);
+}
+
+function renderExecutionPlan(plan) {
+  if (!$("operationsPlan")) return;
+  const stages = Array.isArray(plan.stages) ? plan.stages : [];
+  if (!plan.mission_type && !stages.length) {
+    $("operationsPlan").innerHTML = `<p class="muted">No persisted ExecutionPlan recorded.</p>`;
+    return;
+  }
+  const completed = new Set(plan.completed_stage_ids || []);
+  const currentStageId = plan.current_stage?.stage_id || "";
+  $("operationsPlan").innerHTML = `
+    <div><span>Mission type</span><strong>${escapeHtml(plan.mission_type || "Not recorded")}</strong></div>
+    <div><span>Strategy</span><strong>${escapeHtml(plan.strategy || "Not recorded")}</strong></div>
+    <div><span>Current stage</span><strong>${escapeHtml(plan.current_stage?.name || "None")}</strong></div>
+    <div><span>Completed</span><strong>${escapeHtml(String(completed.size))} / ${escapeHtml(String(stages.length))}</strong></div>
+    <ol class="operations-plan-stages">
+      ${stages.map((stage) => `
+        <li data-state="${completed.has(stage.stage_id) ? "completed" : stage.stage_id === currentStageId ? "current" : "remaining"}">
+          <span>${escapeHtml(stage.name || "Unnamed stage")}</span>
+          <small>${escapeHtml(stage.capability_id || "Capability not recorded")}</small>
+        </li>
+      `).join("")}
+    </ol>
+  `;
 }
 
 function renderAlphaMission(executive) {
@@ -487,7 +557,7 @@ function announceExecutiveViewState(executive) {
 function renderMissionTimeline(events) {
   if (!$("missionStream")) return;
   $("missionStream").innerHTML = events.map((event) => `
-    <div class="stream-row ${streamClass(event.status)}">
+    <button type="button" class="stream-row ${streamClass(event.status)}" data-event-id="${escapeHtml(event.event_id || "")}" data-node-id="${escapeHtml(operationsNodeForEvent(event) || "")}" aria-pressed="${event.event_id === state.selectedOperationsEventId}">
       <span>${escapeHtml(event.phase || "Executive")}</span>
       <strong>${escapeHtml(event.source_event || "runtime.event")}</strong>
       <small>
@@ -496,8 +566,244 @@ function renderMissionTimeline(events) {
         · source ${escapeHtml(event.source || "not recorded")}
         ${event.message ? `<br>${escapeHtml(event.message)}` : ""}
       </small>
-    </div>
+    </button>
   `).join("") || `<p class="muted">No persisted mission events recorded.</p>`;
+  $("missionStream").querySelectorAll("[data-event-id]").forEach((row) => {
+    row.addEventListener("click", () => selectOperationsEvent(row.dataset.eventId));
+  });
+}
+
+const OPERATIONS_NODE_LABELS = {
+  executive: "Executive",
+  planner: "Planner",
+  "capability-resolver": "Capability Resolver",
+  "repository-analysis": "Repository Analysis",
+  "runtime-dispatcher": "Runtime Dispatcher",
+  "worker-model": "Worker Model",
+  judge: "Judge",
+  verification: "Verification",
+  "mission-memory": "Mission Memory",
+  flint: "Flint",
+};
+
+const OPERATIONS_NODE_ORDER = Object.keys(OPERATIONS_NODE_LABELS);
+
+function operationsNodeForEvent(event) {
+  const sourceEvent = String(event?.source_event || event?.type || "");
+  const capabilityId = String(event?.capability_id || "");
+  if (sourceEvent.startsWith("execution.plan.")) return "planner";
+  if (sourceEvent.startsWith("execution.stage.")) {
+    if (String(event?.execution_stage || "").startsWith("repository.")) return "repository-analysis";
+    if (String(event?.execution_stage || "") === "judge") return "judge";
+    return "runtime-dispatcher";
+  }
+  if (sourceEvent === "mission.completed") return "executive";
+  if (sourceEvent === "memory.indexed" || sourceEvent.startsWith("flint.")) return "flint";
+  if (sourceEvent === "memory.saved" || sourceEvent === "memory.recalled") return "mission-memory";
+  if (sourceEvent.startsWith("verification.")) return "verification";
+  if (sourceEvent.startsWith("judge.") || capabilityId === "judge.verify") return "judge";
+  if (
+    sourceEvent.startsWith("provider.")
+    || sourceEvent.startsWith("model.")
+    || sourceEvent === "runtime.called"
+    || sourceEvent === "seat.assigned"
+    || sourceEvent === "execution.completed"
+  ) return "worker-model";
+  if (
+    sourceEvent.startsWith("dispatch.")
+    || sourceEvent === "execution.started"
+    || sourceEvent === "step.started"
+    || sourceEvent === "step.completed"
+  ) return "runtime-dispatcher";
+  if (sourceEvent.startsWith("repository.")) return "repository-analysis";
+  if (
+    sourceEvent.startsWith("capability.")
+    || sourceEvent.startsWith("mission.requirements.")
+    || sourceEvent === "mission.compilation.validated"
+  ) return "capability-resolver";
+  if (sourceEvent.startsWith("planner.") || sourceEvent === "workflow.generated") return "planner";
+  if (
+    sourceEvent.startsWith("command.")
+    || sourceEvent.startsWith("mission.")
+    || sourceEvent.startsWith("reality_context.")
+    || sourceEvent === "response.ready"
+  ) return "executive";
+  return null;
+}
+
+function operationsNodeState(event) {
+  if (!event) return "idle";
+  const status = String(event.status || "").toUpperCase();
+  const sourceEvent = String(event.source_event || "");
+  if (status.includes("FAIL") || status.includes("ERROR") || status.includes("UNVERIFIABLE")) return "failed";
+  if (status.includes("WAIT") || status.includes("APPROVAL") || status.includes("BLOCK")) return "waiting";
+  if (
+    status.includes("VERIFIED")
+    || status.includes("COMPLETE")
+    || status.includes("SUCCESS")
+    || sourceEvent.endsWith(".passed")
+    || sourceEvent.endsWith(".completed")
+    || sourceEvent === "memory.indexed"
+  ) return "verified";
+  if (
+    status.includes("ACTIVE")
+    || status.includes("RUNNING")
+    || status.includes("EXECUT")
+    || status.includes("VERIFY")
+    || sourceEvent.endsWith(".started")
+    || sourceEvent.endsWith(".selected")
+    || sourceEvent.endsWith(".ready")
+  ) return "running";
+  return "idle";
+}
+
+function operationsEdgeForNode(nodeId, event) {
+  if (nodeId === "executive" && event?.source_event === "mission.completed") return "flint:executive";
+  const index = OPERATIONS_NODE_ORDER.indexOf(nodeId);
+  return index > 0 ? `${OPERATIONS_NODE_ORDER[index - 1]}:${nodeId}` : null;
+}
+
+function renderExecutiveOperations(events, activeEvent = null, { progressive = false } = {}) {
+  if (!$("operationsGraph")) return;
+  const activeIndex = activeEvent
+    ? events.findIndex((event) => event.event_id === activeEvent.event_id)
+    : -1;
+  const visibleEvents = progressive && activeIndex >= 0 ? events.slice(0, activeIndex + 1) : events;
+  const latestByNode = new Map();
+  visibleEvents.forEach((event) => {
+    const nodeId = operationsNodeForEvent(event);
+    if (nodeId) latestByNode.set(nodeId, event);
+  });
+  const selectedEvent = activeEvent
+    || events.find((event) => event.event_id === state.selectedOperationsEventId)
+    || [...events].reverse().find((event) => operationsNodeForEvent(event));
+  if (selectedEvent?.event_id) state.selectedOperationsEventId = selectedEvent.event_id;
+  const selectedNodeId = operationsNodeForEvent(selectedEvent);
+
+  document.querySelectorAll(".operations-node").forEach((node) => {
+    const latestEvent = latestByNode.get(node.dataset.nodeId);
+    const nodeState = operationsNodeState(latestEvent);
+    node.dataset.state = nodeState;
+    node.classList.toggle("selected", node.dataset.nodeId === selectedNodeId);
+    node.setAttribute("aria-pressed", String(node.dataset.nodeId === selectedNodeId));
+    node.setAttribute("aria-label", `${OPERATIONS_NODE_LABELS[node.dataset.nodeId]}, ${nodeState}`);
+    const status = node.querySelector("small");
+    if (status) status.textContent = nodeState[0].toUpperCase() + nodeState.slice(1);
+  });
+
+  document.querySelectorAll(".operations-edge").forEach((edge) => edge.classList.remove("active"));
+  const activeEdge = operationsEdgeForNode(selectedNodeId, selectedEvent);
+  if (activeEdge) {
+    const edge = document.querySelector(`.operations-edge[data-edge="${CSS.escape(activeEdge)}"]`);
+    if (edge) {
+      edge.classList.remove("active");
+      void edge.getBoundingClientRect();
+      edge.classList.add("active");
+    }
+  }
+  renderOperationsInspector(selectedEvent);
+  syncOperationsTimelineSelection();
+  requestAnimationFrame(positionOperationsEdges);
+  const terminal = String(state.executiveView?.mission_state || "").toUpperCase();
+  if ($("operationsReplayBtn")) $("operationsReplayBtn").hidden = !terminal.includes("COMPLET");
+}
+
+function queueOperationsEvent(event) {
+  state.operationsEventQueue.push(event);
+  if (state.operationsFrameTimer) return;
+  const advance = () => {
+    const nextEvent = state.operationsEventQueue.shift();
+    if (!nextEvent) {
+      state.operationsFrameTimer = null;
+      renderExecutiveOperations(state.executiveView?.timeline || []);
+      if ($("operationsReplayBtn")) $("operationsReplayBtn").disabled = false;
+      return;
+    }
+    renderExecutiveOperations(state.executiveView?.timeline || [], nextEvent, { progressive: true });
+    state.operationsFrameTimer = window.setTimeout(advance, 72);
+  };
+  advance();
+}
+
+function selectOperationsEvent(eventId, { scrollTimeline = false } = {}) {
+  const events = state.executiveView?.timeline || [];
+  const event = events.find((item) => item.event_id === eventId);
+  if (!event) return;
+  state.selectedOperationsEventId = eventId;
+  renderExecutiveOperations(events, event);
+  if (scrollTimeline) {
+    document.querySelector(`.stream-row[data-event-id="${CSS.escape(eventId)}"]`)?.scrollIntoView({
+      block: "nearest",
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+    });
+  }
+}
+
+function syncOperationsTimelineSelection() {
+  document.querySelectorAll(".stream-row[data-event-id]").forEach((row) => {
+    const selected = row.dataset.eventId === state.selectedOperationsEventId;
+    row.classList.toggle("selected", selected);
+    row.setAttribute("aria-pressed", String(selected));
+  });
+}
+
+function renderOperationsInspector(event) {
+  if (!$("operationsInspector")) return;
+  if (!event) {
+    $("operationsInspector").innerHTML = `
+      <span class="context-label">Selected component</span>
+      <h3>No runtime event selected</h3>
+      <p class="muted">Select a component or timeline event to inspect recorded event fields.</p>
+    `;
+    return;
+  }
+  const nodeId = operationsNodeForEvent(event);
+  const fields = [
+    ["Latest event", event.source_event],
+    ["Timestamp", event.timestamp],
+    ["Provider", event.provider],
+    ["Model", event.model || event.actual_model || event.selected_model],
+    ["Seat", event.seat],
+    ["Latency", event.latency_ms == null ? null : `${event.latency_ms} ms`],
+    ["Tokens", event.tokens || event.token_usage],
+    ["Verification", event.verification || event.verification_state || (String(event.source_event || "").startsWith("verification.") ? event.status : null)],
+    ["Repository evidence", String(event.source_event || "").startsWith("repository.") ? event.evidence_reference : null],
+  ].filter(([, value]) => value !== null && value !== undefined && value !== "");
+  $("operationsInspector").innerHTML = `
+    <span class="context-label">Selected component</span>
+    <h3>${escapeHtml(OPERATIONS_NODE_LABELS[nodeId] || event.phase || "Runtime event")}</h3>
+    <div class="operations-event-fields">
+      ${fields.map(([label, value]) => `
+        <div><span>${escapeHtml(label)}</span><strong>${escapeHtml(typeof value === "object" ? JSON.stringify(value) : value)}</strong></div>
+      `).join("")}
+    </div>
+    ${event.message ? `<p>${escapeHtml(event.message)}</p>` : ""}
+  `;
+}
+
+function positionOperationsEdges() {
+  const graph = $("operationsGraph");
+  const svg = $("operationsEdges");
+  if (!graph || !svg) return;
+  const graphRect = graph.getBoundingClientRect();
+  if (!graphRect.width || !graphRect.height) return;
+  svg.setAttribute("viewBox", `0 0 ${graphRect.width} ${graphRect.height}`);
+  svg.setAttribute("width", graphRect.width);
+  svg.setAttribute("height", graphRect.height);
+  svg.querySelectorAll("[data-edge]").forEach((path) => {
+    const [fromId, toId] = path.dataset.edge.split(":");
+    const from = graph.querySelector(`[data-node-id="${CSS.escape(fromId)}"]`);
+    const to = graph.querySelector(`[data-node-id="${CSS.escape(toId)}"]`);
+    if (!from || !to) return;
+    const fromRect = from.getBoundingClientRect();
+    const toRect = to.getBoundingClientRect();
+    const x1 = fromRect.left - graphRect.left + fromRect.width / 2;
+    const y1 = fromRect.top - graphRect.top + fromRect.height / 2;
+    const x2 = toRect.left - graphRect.left + toRect.width / 2;
+    const y2 = toRect.top - graphRect.top + toRect.height / 2;
+    const bend = Math.max(24, Math.abs(x2 - x1) * 0.4);
+    path.setAttribute("d", `M ${x1} ${y1} C ${x1 + Math.sign(x2 - x1 || 1) * bend} ${y1}, ${x2 - Math.sign(x2 - x1 || 1) * bend} ${y2}, ${x2} ${y2}`);
+  });
 }
 
 function renderMissionProgress(steps) {
@@ -1059,6 +1365,29 @@ document.querySelectorAll(".nav").forEach((button) => {
     if (button.dataset.view === "settings") loadDiagnosticsSettings();
   });
 });
+
+document.querySelectorAll(".operations-node").forEach((node) => {
+  node.addEventListener("click", () => {
+    const event = [...(state.executiveView?.timeline || [])]
+      .reverse()
+      .find((item) => operationsNodeForEvent(item) === node.dataset.nodeId);
+    if (event) selectOperationsEvent(event.event_id, { scrollTimeline: true });
+  });
+});
+
+if ($("operationsReplayBtn")) {
+  $("operationsReplayBtn").addEventListener("click", () => {
+    const missionId = state.executiveView?.current_mission?.id;
+    if (!missionId) return;
+    state.operationsEventQueue = [];
+    clearTimeout(state.operationsFrameTimer);
+    state.operationsFrameTimer = null;
+    $("operationsReplayBtn").disabled = true;
+    startExecutiveEventStream(null, missionId, { fromBeginning: true });
+  });
+}
+
+window.addEventListener("resize", positionOperationsEdges);
 
 function showView(view, activeButton = null) {
   document.querySelectorAll(".nav, .view").forEach((el) => el.classList.remove("active"));

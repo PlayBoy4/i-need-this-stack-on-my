@@ -46,6 +46,7 @@ from fusiondesk.core.execution import (
 )
 from fusiondesk.core.reality_context import capability_access_report
 from fusiondesk.core.executive_event_stream import ExecutiveEventStream
+from fusiondesk.core.openai_compat import OpenAICompatibilityAPI, OpenAICompatibilityError
 
 STATIC = ROOT / "dashboard" / "static"
 LOG_DIR = ROOT / "dashboard" / "logs"
@@ -201,6 +202,7 @@ class SessionStore:
 SESSION_STORE = SessionStore(SESSION_STORE_PATH)
 MISSION_RUNTIME = MissionRuntime.load()
 EXECUTIVE_COMMAND_CENTER = ExecutiveCommandCenter(mission_runtime=MISSION_RUNTIME)
+OPENAI_COMPATIBILITY_API = OpenAICompatibilityAPI(EXECUTIVE_COMMAND_CENTER)
 EXECUTIVE_PLANNER = EXECUTIVE_COMMAND_CENTER.executive_planner
 EXECUTIVE_VIEW = ExecutiveView()
 BUGREADY_AGENT = BugReadyAgent(INCIDENT_STORE_PATH)
@@ -1742,6 +1744,42 @@ class Handler(BaseHTTPRequestHandler):
             trace("stream.client_disconnected", error=str(exc))
             return False
 
+    def send_openai_event_stream(self, chunks: list[dict]) -> None:
+        self.send_response(200)
+        self.send_header("content-type", "text/event-stream")
+        self.send_header("cache-control", "no-store, max-age=0")
+        self.send_header("connection", "keep-alive")
+        self.send_header("x-accel-buffering", "no")
+        self.end_headers()
+        try:
+            for chunk in chunks:
+                self.wfile.write(f"data: {json.dumps(chunk)}\n\n".encode("utf-8"))
+                self.wfile.flush()
+            self.wfile.write(b"data: [DONE]\n\n")
+            self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError, OSError) as exc:
+            trace("openai.stream.client_disconnected", error=str(exc))
+        self.close_connection = True
+
+    def openai_authorized(self) -> bool:
+        expected = os.environ.get("FUSIONDESK_API_KEY", "").strip()
+        if not expected:
+            return True
+        supplied = self.headers.get("Authorization", "").strip()
+        return supplied == f"Bearer {expected}"
+
+    def require_openai_authorization(self) -> bool:
+        if self.openai_authorized():
+            return True
+        error = OpenAICompatibilityError(
+            "Invalid FusionDesk API key.",
+            status_code=401,
+            error_type="authentication_error",
+            code="invalid_api_key",
+        )
+        self.send_json(error.to_dict(), error.status_code)
+        return False
+
     def send_executive_event_stream(
         self,
         snapshot_provider,
@@ -1816,6 +1854,11 @@ class Handler(BaseHTTPRequestHandler):
         query = parse_qs(parsed.query)
         if path in {"/health", "/api/health"}:
             self.send_json(backend_health())
+            return
+        if path == "/v1/models":
+            if not self.require_openai_authorization():
+                return
+            self.send_json(OPENAI_COMPATIBILITY_API.models())
             return
         if path == "/api/status":
             self.send_json(status())
@@ -1953,6 +1996,35 @@ class Handler(BaseHTTPRequestHandler):
         path = urlparse(self.path).path
         trace("ui.request", path=path, method="POST", bytes=length)
         trace("router.enter", path=path)
+        if path == "/v1/chat/completions":
+            if not self.require_openai_authorization():
+                return
+            try:
+                if payload.get("stream"):
+                    chunks = list(OPENAI_COMPATIBILITY_API.chat_completion_chunks(payload))
+                    self.send_openai_event_stream(chunks)
+                else:
+                    self.send_json(OPENAI_COMPATIBILITY_API.chat_completion(payload))
+            except OpenAICompatibilityError as exc:
+                self.send_json(exc.to_dict(), exc.status_code)
+            return
+        openai_parts = path.strip("/").split("/")
+        if (
+            len(openai_parts) == 5
+            and openai_parts[:3] == ["v1", "fusiondesk", "missions"]
+            and openai_parts[4] == "cancel"
+        ):
+            if not self.require_openai_authorization():
+                return
+            try:
+                result = OPENAI_COMPATIBILITY_API.cancel_mission(
+                    openai_parts[3],
+                    reason=str(payload.get("reason") or "Cancelled by Open WebUI client."),
+                )
+                self.send_json(result)
+            except OpenAICompatibilityError as exc:
+                self.send_json(exc.to_dict(), exc.status_code)
+            return
         actions = {
             "/api/model/start": start_model,
             "/api/model/stop": stop_model,

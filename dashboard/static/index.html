@@ -153,7 +153,72 @@
                 </div>
               </article>
 
-              <details class="alpha-inspector">
+              <section class="operations-view" aria-labelledby="operationsViewHeading">
+                <div class="operations-heading">
+                  <div>
+                    <p class="eyebrow">Executive execution</p>
+                    <h2 id="operationsViewHeading">Operations View</h2>
+                    <p class="muted">A live projection of the selected mission's Executive event stream.</p>
+                  </div>
+                  <button id="operationsReplayBtn" type="button" hidden>Replay mission</button>
+                </div>
+                <section id="operationsPlan" class="operations-plan" aria-label="Persisted execution plan">
+                  <p class="muted">No persisted ExecutionPlan recorded.</p>
+                </section>
+                <div class="operations-layout">
+                  <div id="operationsGraph" class="operations-graph" aria-label="Executive execution components">
+                    <svg id="operationsEdges" class="operations-edges" aria-hidden="true">
+                      <path class="operations-edge" data-edge="executive:planner"></path>
+                      <path class="operations-edge" data-edge="planner:capability-resolver"></path>
+                      <path class="operations-edge" data-edge="capability-resolver:repository-analysis"></path>
+                      <path class="operations-edge" data-edge="repository-analysis:runtime-dispatcher"></path>
+                      <path class="operations-edge" data-edge="runtime-dispatcher:worker-model"></path>
+                      <path class="operations-edge" data-edge="worker-model:judge"></path>
+                      <path class="operations-edge" data-edge="judge:verification"></path>
+                      <path class="operations-edge" data-edge="verification:mission-memory"></path>
+                      <path class="operations-edge" data-edge="mission-memory:flint"></path>
+                      <path class="operations-edge" data-edge="flint:executive"></path>
+                    </svg>
+                    <button class="operations-node" type="button" data-node-id="executive">
+                      <span>Executive</span><small>Idle</small>
+                    </button>
+                    <button class="operations-node" type="button" data-node-id="planner">
+                      <span>Planner</span><small>Idle</small>
+                    </button>
+                    <button class="operations-node" type="button" data-node-id="capability-resolver">
+                      <span>Capability Resolver</span><small>Idle</small>
+                    </button>
+                    <button class="operations-node" type="button" data-node-id="repository-analysis">
+                      <span>Repository Analysis</span><small>Idle</small>
+                    </button>
+                    <button class="operations-node" type="button" data-node-id="runtime-dispatcher">
+                      <span>Runtime Dispatcher</span><small>Idle</small>
+                    </button>
+                    <button class="operations-node" type="button" data-node-id="worker-model">
+                      <span>Worker Model</span><small>Idle</small>
+                    </button>
+                    <button class="operations-node" type="button" data-node-id="judge">
+                      <span>Judge</span><small>Idle</small>
+                    </button>
+                    <button class="operations-node" type="button" data-node-id="verification">
+                      <span>Verification</span><small>Idle</small>
+                    </button>
+                    <button class="operations-node" type="button" data-node-id="mission-memory">
+                      <span>Mission Memory</span><small>Idle</small>
+                    </button>
+                    <button class="operations-node" type="button" data-node-id="flint">
+                      <span>Flint</span><small>Idle</small>
+                    </button>
+                  </div>
+                  <aside id="operationsInspector" class="operations-inspector" aria-live="polite">
+                    <span class="context-label">Selected component</span>
+                    <h3>No runtime event selected</h3>
+                    <p class="muted">Select a component or timeline event to inspect recorded event fields.</p>
+                  </aside>
+                </div>
+              </section>
+
+              <details class="alpha-inspector" open>
                 <summary>Mission evidence and timeline</summary>
                 <div id="missionStream" class="mission-stream"><p class="muted">Mission lifecycle events appear here after an Executive command runs.</p></div>
               </details>
