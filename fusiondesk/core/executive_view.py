@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from fusiondesk.core.executive_protocol import ExecutiveEvent
+
 import json
 from dataclasses import asdict, dataclass, field
 from typing import Any, Mapping, Sequence
@@ -83,6 +85,7 @@ class ExecutiveState:
     system_health: Mapping[str, Any] = field(default_factory=dict)
     command_id: str | None = None
     executive_plan: Mapping[str, Any] = field(default_factory=dict)
+    execution_plan: Mapping[str, Any] = field(default_factory=dict)
     planner_offices: Mapping[str, Any] = field(default_factory=dict)
     planner_recommendation: Mapping[str, Any] = field(default_factory=dict)
 
@@ -141,6 +144,7 @@ class ExecutiveView:
             system_health=self._health_summary(health_data),
             command_id=str(command_data.get("id")) if command_data.get("id") else None,
             executive_plan=dict(planning_data.get("plan") or planning_data),
+            execution_plan=self._execution_plan(mission_data),
             planner_offices=dict(planning_data.get("offices") or {}),
             planner_recommendation=dict(planning_data.get("recommendation") or {}),
         )
@@ -168,9 +172,55 @@ class ExecutiveView:
                     "step_id": raw_event.get("step_id"),
                     "capability_id": raw_event.get("capability_id"),
                     "runtime": raw_event.get("runtime"),
+                    "execution_stage_id": raw_event.get("execution_stage_id"),
+                    "execution_stage": raw_event.get("execution_stage"),
                 }
             )
         return rows
+
+    def _execution_plan(self, mission: Mapping[str, Any]) -> dict[str, Any]:
+        plan = mission.get("execution_plan")
+        if not isinstance(plan, Mapping):
+            return {}
+        stages = [
+            dict(stage)
+            for stage in plan.get("stages") or []
+            if isinstance(stage, Mapping)
+        ]
+        runtime_by_id = {
+            str(step.get("step_id") or ""): step for step in self._runtime_steps(mission)
+        }
+        completed = [
+            str(stage.get("stage_id") or "")
+            for stage in stages
+            if str((runtime_by_id.get(str(stage.get("runtime_step_id") or "")) or {}).get("status") or "")
+            in {"complete", "completed"}
+        ]
+        current = next(
+            (
+                stage
+                for stage in stages
+                if str(stage.get("stage_id") or "") not in completed
+            ),
+            None,
+        )
+        return {
+            "mission_type": plan.get("mission_type"),
+            "strategy": plan.get("strategy"),
+            "stages": stages,
+            "stage_names": list(plan.get("stage_names") or []),
+            "current_stage": dict(current) if current else None,
+            "completed_stage_ids": completed,
+            "remaining_stage_ids": [
+                str(stage.get("stage_id") or "")
+                for stage in stages
+                if str(stage.get("stage_id") or "") not in completed
+            ],
+            "confidence": plan.get("confidence"),
+            "reasoning": plan.get("reasoning"),
+            "validation": dict(mission.get("execution_plan_validation") or {}),
+            "source": "mission.execution_plan",
+        }
 
     def _research_office(self, mission: Mapping[str, Any]) -> ResearchOfficeState:
         queries: list[dict[str, Any]] = []
@@ -599,14 +649,30 @@ class ExecutiveView:
 
     @staticmethod
     def _phase_for_event(stage: str, event: Mapping[str, Any]) -> str:
+        if stage.startswith("execution.plan."):
+            return "Execution Planning"
+        if stage.startswith("execution.stage."):
+            return str(event.get("execution_stage") or "Execution")
         if stage.startswith("planner."):
             return "Executive Planning"
-        if stage in {"command.received", "mission.created"}:
+        if stage in {ExecutiveEvent.COMMAND_RECEIVED, ExecutiveEvent.MISSION_CREATED}:
             return "Mission received"
+        if stage.startswith("command."):
+            return "Executive Command"
+        if stage == ExecutiveEvent.MISSION_COMPLETED or (
+            stage == ExecutiveEvent.MISSION_STATE_CHANGED and event.get("to_state") == "COMPLETED"
+        ):
+            return "Completion"
+        if stage.startswith("mission."):
+            return "Mission Lifecycle"
+        if stage.startswith(("workflow.", "reality_context.")):
+            return "Executive Planning"
         if stage.startswith("research."):
             return "Research Office"
         if stage.startswith("capability.") or stage.startswith("seat."):
             return "Capability Resolution"
+        if stage.startswith("repository."):
+            return "Repository Evidence"
         if stage.startswith("verification.") or stage.startswith("judge."):
             return "Verification"
         if stage.startswith("memory."):
@@ -615,10 +681,6 @@ class ExecutiveView:
             return "Recommendation"
         if stage.startswith("engineering.") or stage.startswith("ticket."):
             return "Engineering Ticket"
-        if stage == "mission.completed" or (
-            stage == "mission.state.changed" and event.get("to_state") == "COMPLETED"
-        ):
-            return "Completion"
         if stage.startswith(("execution.", "runtime.", "step.", "model.", "browser.", "coding.", "test.", "artifact.", "approval.")):
             return "Execution"
         return "Executive analysis"
@@ -630,7 +692,7 @@ class ExecutiveView:
             return str(explicit)
         if any(marker in stage for marker in ("failed", "rejected", "error")):
             return "FAILED"
-        if stage == "planner.recommendation_created":
+        if stage == ExecutiveEvent.PLANNER_RECOMMENDATION_CREATED:
             return "COMPLETED"
         if any(marker in stage for marker in ("requires_review", "requires_approval", "waiting")):
             return "REQUIRES_REVIEW"

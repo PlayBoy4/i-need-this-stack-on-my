@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from fusiondesk.core.executive_protocol import ExecutiveEvent, ExecutiveProtocol
+
 import json
 import re
 import uuid
@@ -92,7 +94,7 @@ class ExecutiveCommandCenter:
             report = self.report(command, learned)
             command["status"] = "complete" if verified.get("ok") else "needs_review"
             command["report"] = report
-            terminal_stage = "command.completed" if verified.get("ok") else "command.failed"
+            terminal_stage = ExecutiveEvent.COMMAND_COMPLETED if verified.get("ok") else ExecutiveEvent.COMMAND_FAILED
             terminal_message = (
                 "Executive command completed with verified evidence."
                 if verified.get("ok")
@@ -107,7 +109,7 @@ class ExecutiveCommandCenter:
             if isinstance(exc, PlannerFailure):
                 command["progress_events"].extend(exc.events)
             command["progress_events"].append(
-                self._command_event(command, "command.failed", f"Executive command failed: {exc}")
+                self._command_event(command, ExecutiveEvent.COMMAND_FAILED, f"Executive command failed: {exc}")
             )
             self._append_mission_command_event(command, command["progress_events"][-1])
             command["response"] = self._executive_response(
@@ -377,7 +379,8 @@ class ExecutiveCommandCenter:
         self.mission_runtime.mission_lifecycle.persist(mission)
 
     @staticmethod
-    def _command_event(command: dict[str, Any], stage: str, message: str) -> dict[str, Any]:
+    def _command_event(command: dict[str, Any], stage: ExecutiveEvent | str, message: str) -> dict[str, Any]:
+        stage = ExecutiveProtocol.event_name(stage)
         return {
             "at": utc_now(),
             "stage": stage,

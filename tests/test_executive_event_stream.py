@@ -72,3 +72,13 @@ def test_heartbeat_is_connection_metadata_not_mission_event():
     heartbeat = next(frame for frame in frames if frame.event == "executive.heartbeat")
     assert heartbeat.event_id is None
     assert heartbeat.data["source"] == "persisted-executive-view"
+
+
+def test_every_persisted_timeline_event_is_emitted_before_terminal_snapshot():
+    events = [event(index) for index in range(1, 126)]
+
+    frames = list(ExecutiveEventStream(lambda: snapshot(events, "COMPLETED")).frames())
+
+    emitted = [frame for frame in frames if frame.event == "executive.event"]
+    assert [frame.event_id for frame in emitted] == [item["event_id"] for item in events]
+    assert frames[-1].event == "executive.snapshot"

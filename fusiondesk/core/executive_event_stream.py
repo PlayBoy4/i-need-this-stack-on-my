@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from fusiondesk.core.executive_protocol import ExecutiveEvent
+
 import json
 import time
 from dataclasses import dataclass
@@ -77,7 +79,7 @@ class ExecutiveEventStream:
                 delivered.add(event_id)
                 emitted = True
                 last_activity = time.monotonic()
-                yield SSEFrame("executive.event", event, event_id=event_id, retry_ms=1000)
+                yield SSEFrame(ExecutiveEvent.EXECUTIVE_EVENT.value, event, event_id=event_id, retry_ms=1000)
             state = str(executive.get("mission_state") or "")
             if state in TERMINAL_STATES:
                 final_snapshot = executive
@@ -88,7 +90,7 @@ class ExecutiveEventStream:
                 last_activity = now
                 heartbeat_emitted = True
                 yield SSEFrame(
-                    "executive.heartbeat",
+                    ExecutiveEvent.EXECUTIVE_HEARTBEAT.value,
                     {
                         "observed_at": utc_now(),
                         "mission_state": state or "unknown",
@@ -102,7 +104,7 @@ class ExecutiveEventStream:
             state = str(executive.get("mission_state") or "")
             if state not in TERMINAL_STATES:
                 yield SSEFrame(
-                    "executive.heartbeat",
+                    ExecutiveEvent.EXECUTIVE_HEARTBEAT.value,
                     {
                         "observed_at": utc_now(),
                         "mission_state": state or "unknown",
@@ -112,7 +114,7 @@ class ExecutiveEventStream:
         if final_snapshot is None:
             payload = self.snapshot_provider()
             final_snapshot = payload.get("executive") if isinstance(payload.get("executive"), Mapping) else payload
-        yield SSEFrame("executive.snapshot", final_snapshot)
+        yield SSEFrame(ExecutiveEvent.EXECUTIVE_SNAPSHOT.value, final_snapshot)
 
 
 __all__ = ["ExecutiveEventStream", "SSEFrame"]

@@ -392,10 +392,71 @@ def test_dashboard_uses_truthful_executive_api_and_sse_without_timer_polling():
     assert 'path == "/api/executive/view"' in server
     assert 'path == "/api/executive/events"' in server
     assert "ExecutiveEventStream" in server
-    assert 'SSEFrame("executive.event"' in event_stream
+    assert "SSEFrame(ExecutiveEvent.EXECUTIVE_EVENT" in event_stream
     assert "new EventSource" in app
+    assert 'addEventListener("executive.event"' in app
+    assert "mergeExecutiveTimelineEvent" in app
+    assert 'parameters.set("last_event_id"' in app
     assert "renderMissionStream" not in app
     assert "setInterval(refresh" not in app
+
+
+def test_operations_view_is_an_existing_event_stream_projection():
+    index = Path("dashboard/static/index.html").read_text()
+    app = Path("dashboard/static/app.js").read_text()
+    styles = Path("dashboard/static/styles.css").read_text()
+
+    for node_id in (
+        "executive",
+        "planner",
+        "capability-resolver",
+        "repository-analysis",
+        "runtime-dispatcher",
+        "worker-model",
+        "judge",
+        "verification",
+        "mission-memory",
+        "flint",
+    ):
+        assert f'data-node-id="{node_id}"' in index
+
+    assert "operationsNodeForEvent" in app
+    assert "renderExecutiveOperations" in app
+    assert 'id="operationsPlan"' in index
+    assert "renderExecutionPlan(executive.execution_plan || {})" in app
+    assert "plan.current_stage?.name" in app
+    assert "plan.completed_stage_ids" in app
+    assert "plan.stages" in app
+    assert "selectOperationsEvent" in app
+    assert "queueOperationsEvent(timelineEvent)" in app
+    assert "renderExecutiveView(JSON.parse(event.data), { operationsFromStream: true })" in app
+    assert "if (operationsFromStream) renderExecutiveOperations" in app
+    assert "startExecutiveEventStream(null, missionId, { fromBeginning: true })" in app
+    assert 'parameters.set("last_event_id"' in app
+    assert "setInterval(" not in app
+    assert "/api/executive/events" in app
+    assert "MissionTrace" not in app
+    assert "EventBus" not in app
+    assert "var(--fusion-semantic-state-active-color)" in styles
+    assert "@media (prefers-reduced-motion: reduce)" in styles
+
+
+def test_operations_timeline_and_graph_share_event_identity():
+    app = Path("dashboard/static/app.js").read_text()
+
+    assert 'data-event-id="${escapeHtml(event.event_id || "")}"' in app
+    assert "state.selectedOperationsEventId = eventId" in app
+    assert 'row.dataset.eventId === state.selectedOperationsEventId' in app
+    assert "operationsNodeForEvent(item) === node.dataset.nodeId" in app
+
+
+def test_repository_and_lifecycle_events_have_explicit_timeline_phases():
+    view = ExecutiveView()
+
+    assert view._phase_for_event("repository.source.read", {}) == "Repository Evidence"
+    assert view._phase_for_event("mission.state.changed", {"to_state": "EXECUTING"}) == "Mission Lifecycle"
+    assert view._phase_for_event("command.routed", {}) == "Executive Command"
+    assert view._phase_for_event("reality_context.collected", {}) == "Executive Planning"
 
 
 def test_voice_command_contract_is_architecture_only():

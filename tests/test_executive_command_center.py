@@ -2,17 +2,33 @@ import json
 from pathlib import Path
 
 from dashboard.server import executive_command_response
-from fusiondesk.core import ExecutiveCommandCenter, MissionRuntime
+from fusiondesk.core import ExecutiveCommandCenter, MissionRuntime, RuntimeDispatcher
+from fusiondesk.core.model_router import ModelRouter
 
 
 class FakeExecutionEngine:
     def execute(self, *, task, plan, memory_context=None):
         is_judge = plan.get("strict_preferred_models")
         model = "anthropic/claude-opus-4.8" if is_judge else "openai/gpt-5.6-luna"
+        if not is_judge and task.startswith("Create a bounded implementation contract"):
+            answer = json.dumps(
+                {
+                    "objective": "Create the requested bounded dashboard feature module.",
+                    "files": {"existing.py": "DASHBOARD_FEATURE_READY = True\n"},
+                    "expected_behavior": "The generated module compiles.",
+                    "test": {
+                        "command": "python3 -m py_compile existing.py",
+                        "target_scope": ["existing.py"],
+                        "expected_exit_code": 0,
+                    },
+                }
+            )
+        else:
+            answer = f"{'judge' if is_judge else 'draft'} answer from {model}"
         return {
             "ok": True,
-            "message": f"{'judge' if is_judge else 'draft'} answer from {model}",
-            "answer": f"{'judge' if is_judge else 'draft'} answer from {model}",
+            "message": answer,
+            "answer": answer,
             "execution": {
                 "connector": "openrouter",
                 "model": model,
@@ -23,6 +39,7 @@ class FakeExecutionEngine:
 
 
 def runtime(tmp_path) -> MissionRuntime:
+    (tmp_path / "existing.py").write_text("EXISTING_REPOSITORY_EVIDENCE = True\n")
     seats_path = tmp_path / "seats.json"
     seats_path.write_text(json.dumps({
         "planner": {"model_key": "claude-sonnet"},
@@ -30,7 +47,15 @@ def runtime(tmp_path) -> MissionRuntime:
         "builder": {"model_key": "gpt-5.6-luna"},
         "judge": {"model_key": "gpt-5.6-sol"},
     }))
-    return MissionRuntime(memory_dir=tmp_path / "missions", seats_path=seats_path, execution_engine=FakeExecutionEngine())
+    execution_engine = FakeExecutionEngine()
+    model_router = ModelRouter(execution_engine=execution_engine)
+    return MissionRuntime(
+        memory_dir=tmp_path / "missions",
+        seats_path=seats_path,
+        execution_engine=execution_engine,
+        model_router=model_router,
+        runtime_dispatcher=RuntimeDispatcher(root=tmp_path, model_router=model_router),
+    )
 
 
 def command_center(tmp_path) -> ExecutiveCommandCenter:
