@@ -81,6 +81,7 @@ STEP_CAPABILITIES = {
     "research_extract": "research.extract",
     "research_synthesize": "research.synthesize",
     "local_api_get": "local_api.get",
+    "repository_scan": "repository.analyze",
 }
 
 VERIFICATION_METHODS = {
@@ -98,6 +99,7 @@ VERIFICATION_METHODS = {
     "coding.rollback": "before-image restoration, baseline hashes, and unrelated-change preservation",
     "coding.workspace.close": "persisted closed workspace state",
     "repository.inspect": "read-only Git command exit code and output proof",
+    "repository.analyze": "bounded source-file scan with paths, line ranges, content, SHA-256, and manifest proof",
     "browser.open": "browser process exit-code proof",
     "browser.session.create": "live Chrome process and CDP session proof",
     "browser.navigate": "requested URL, final URL, title, load, and timestamp proof",
@@ -184,6 +186,12 @@ class CapabilityResolver:
                 )
 
             chosen = next((contract for contract in matched if self._is_executable(contract)), None)
+            selection_trace = self._selection_trace(
+                requirement=requirement,
+                candidates=candidates,
+                catalog=catalog,
+                selected_capability=chosen["capability_id"] if chosen else None,
+            )
             if chosen:
                 fallback_used = chosen["capability_id"] != candidates[0]
                 path = {
@@ -194,6 +202,7 @@ class CapabilityResolver:
                     "fallback_used": fallback_used,
                     "fallback_reason": self._fallback_reason(catalog.get(candidates[0])) if fallback_used else None,
                     "contract": chosen,
+                    "selection_trace": selection_trace,
                 }
                 selected.append(path)
                 if fallback_used:
@@ -225,6 +234,7 @@ class CapabilityResolver:
                 "requested_capability": candidates[0],
                 "candidates": matched or [primary],
                 "reason": primary.get("failure_reason") or f"No executable registered path exists for {candidates[0]}.",
+                "selection_trace": selection_trace,
             }
             unavailable.append(missing)
             events.append(
@@ -315,6 +325,15 @@ class CapabilityResolver:
                     "fallback_used": False,
                     "fallback_reason": None,
                     "contract": contract,
+                    "selection_trace": self._selection_trace(
+                        requirement={
+                            "requirement_id": f"runtime_{capability_id.replace('.', '_')}",
+                            "name": f"Runtime step {step.get('step_type')}",
+                        },
+                        candidates=[capability_id],
+                        catalog=catalog,
+                        selected_capability=capability_id,
+                    ),
                 }
                 resolution.setdefault("available_paths", []).append(runtime_path)
                 resolution.setdefault("required_capabilities", []).append(
@@ -345,6 +364,16 @@ class CapabilityResolver:
                 "requested_capability_id": requested_capability,
                 "capability_id": capability_id,
                 "capability_contract": contract,
+                "capability_selection_trace": (selected_path or {}).get("selection_trace")
+                or self._selection_trace(
+                    requirement={
+                        "requirement_id": f"runtime_{capability_id.replace('.', '_')}",
+                        "name": f"Runtime step {step.get('step_type')}",
+                    },
+                    candidates=[capability_id],
+                    catalog=catalog,
+                    selected_capability=capability_id if contract is not None and self._is_executable(contract) else None,
+                ),
                 "verification_method": (contract or {}).get("verification_method"),
                 "verification_required": True,
             }
@@ -354,6 +383,7 @@ class CapabilityResolver:
                     step_id=str(step.get("step_id") or "step-unknown"),
                     contract=unknown,
                     requirement_name=f"runtime step {step.get('step_type')}",
+                    selection_trace=updated["capability_selection_trace"],
                 )
                 resolution["execution_ready"] = False
             bound.append(updated)
@@ -362,7 +392,14 @@ class CapabilityResolver:
         )
         return bound
 
-    def unavailable_step(self, *, step_id: str, contract: dict[str, Any], requirement_name: str) -> dict[str, Any]:
+    def unavailable_step(
+        self,
+        *,
+        step_id: str,
+        contract: dict[str, Any],
+        requirement_name: str,
+        selection_trace: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
         """Compile an unavailable contract into the existing dispatcher failure shape."""
 
         return {
@@ -372,6 +409,29 @@ class CapabilityResolver:
             "runtime": contract.get("connector_id") or "unavailable",
             "capability_id": contract.get("capability_id"),
             "capability_contract": contract,
+            "capability_selection_trace": selection_trace or {
+                "requested_capability_or_intent": contract.get("capability_id"),
+                "requirement_id": None,
+                "requirement_name": requirement_name,
+                "decision_policy": "declared_candidate_order_first_executable",
+                "candidate_capabilities": [
+                    {
+                        "capability_id": contract.get("capability_id"),
+                        "order": 0,
+                        "status": contract.get("status") or "UNKNOWN",
+                        "runtime": contract.get("runtime"),
+                        "adapter": contract.get("adapter"),
+                        "considered": True,
+                        "executable": False,
+                        "selected": False,
+                        "selection_rationale": None,
+                        "rejection_reason": contract.get("failure_reason")
+                        or f"Capability state is {contract.get('status') or 'UNKNOWN'}.",
+                    }
+                ],
+                "selected_capability": None,
+                "selection_rationale": "No executable candidate was available.",
+            },
             "inputs": {
                 "capability": f"{contract.get('connector_id') or 'unregistered'}:{contract.get('capability_id')}",
                 "current_state": contract.get("registry_state") or contract.get("status") or "UNKNOWN",
@@ -524,7 +584,25 @@ class CapabilityResolver:
 
         if self._contains(text, ("repository", "repo", "codebase", "git status", "git rev-parse")):
             requirements.append(self._requirement("repository_inspection", "Repository inspection", ["repository.inspect"]))
-        if self._contains(text, ("analyze this repository", "audit this repository", "engineering recommendation", "read ", "summarize")):
+        repository_analysis_required = self._contains(
+            text,
+            (
+                "analyze this repository",
+                "analyse this repository",
+                "summarize this repository",
+                "summarise this repository",
+                "repository analysis",
+                "codebase analysis",
+            ),
+        )
+        if repository_analysis_required:
+            requirements.append(
+                self._requirement("repository_analysis", "Repository source analysis", ["repository.analyze"])
+            )
+        if not repository_analysis_required and self._contains(
+            text,
+            ("audit this repository", "engineering recommendation", "read ", "summarize"),
+        ):
             requirements.append(self._requirement("document_analysis", "Document analysis", ["file.read"]))
         if self._contains(text, ("list the files", "list files", "directory listing")):
             requirements.append(self._requirement("file_discovery", "File discovery", ["file.search"]))
@@ -637,6 +715,69 @@ class CapabilityResolver:
         if not primary:
             return "Requested capability is not registered."
         return str(primary.get("failure_reason") or f"Requested capability state is {primary.get('status')}.")
+
+    def _selection_trace(
+        self,
+        *,
+        requirement: dict[str, Any],
+        candidates: list[str],
+        catalog: dict[str, dict[str, Any]],
+        selected_capability: str | None,
+    ) -> dict[str, Any]:
+        """Describe the deterministic capability choice without implying model judgment."""
+
+        selected_index = candidates.index(selected_capability) if selected_capability in candidates else None
+        evaluated: list[dict[str, Any]] = []
+        for index, capability_id in enumerate(candidates):
+            contract = catalog.get(capability_id)
+            executable = bool(contract and self._is_executable(contract))
+            considered = selected_index is None or index <= selected_index
+            selected = capability_id == selected_capability
+            rejection_reason = None
+            if not selected:
+                if not considered:
+                    rejection_reason = (
+                        f"Shadowed by earlier executable candidate {selected_capability} "
+                        "under declared candidate-order policy."
+                    )
+                elif contract is None:
+                    rejection_reason = "Capability is not registered."
+                elif not executable:
+                    rejection_reason = str(
+                        contract.get("failure_reason")
+                        or f"Capability state is {contract.get('status') or 'UNKNOWN'}."
+                    )
+                else:
+                    rejection_reason = "Executable candidate was not selected by the declared policy."
+            evaluated.append(
+                {
+                    "capability_id": capability_id,
+                    "order": index,
+                    "status": (contract or {}).get("status") or "UNKNOWN",
+                    "runtime": (contract or {}).get("runtime"),
+                    "adapter": (contract or {}).get("adapter"),
+                    "considered": considered,
+                    "executable": executable,
+                    "selected": selected,
+                    "selection_rationale": (
+                        "First executable capability in declared candidate order." if selected else None
+                    ),
+                    "rejection_reason": rejection_reason,
+                }
+            )
+        return {
+            "requested_capability_or_intent": candidates[0] if candidates else requirement.get("name"),
+            "requirement_id": requirement.get("requirement_id"),
+            "requirement_name": requirement.get("name"),
+            "decision_policy": "declared_candidate_order_first_executable",
+            "candidate_capabilities": evaluated,
+            "selected_capability": selected_capability,
+            "selection_rationale": (
+                "Selected the first executable capability in declared candidate order."
+                if selected_capability
+                else "No executable candidate was available."
+            ),
+        }
 
     @staticmethod
     def _split_runtime(runtime_mapping: str | None) -> tuple[str | None, str | None]:

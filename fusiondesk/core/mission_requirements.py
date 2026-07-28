@@ -33,6 +33,7 @@ STEP_PROVIDES = {
     "research.search": {"research.search", "research.extract"},
     "research.fetch_url": {"research.fetch_url", "research.extract"},
     "model.generate": {"model.generate", "research.synthesize"},
+    "repository.analyze": {"repository.analyze", "file.search", "file.read"},
 }
 
 
@@ -118,6 +119,17 @@ class MissionRequirements:
             capabilities.insert(0, "repository.inspect")
             evidence.append("repository_inspection")
             substitutions.append("model description without repository or filesystem evidence")
+        repository_analysis_requested = (
+            "repository.analyze" in declared
+            and any(term in text for term in ("repository", "codebase"))
+        )
+        if repository_analysis_requested:
+            insert_at = 1 if "repository.inspect" in capabilities else 0
+            capabilities.insert(insert_at, "repository.analyze")
+            if "model.generate" in declared:
+                capabilities.append("model.generate")
+            evidence.append("repository_source_evidence")
+            substitutions.append("repository summary without verified source-code chunks")
         browser_declared = [item for item in declared if item.startswith("browser.")]
         if browser_declared:
             capabilities.extend(item for item in browser_declared if item not in capabilities)
@@ -205,6 +217,16 @@ def validate_execution(requirements: Mapping[str, Any], steps: Sequence[Mapping[
     evidence_types = set(requirements.get("required_evidence_types") or [])
     if "repository_inspection" in evidence_types and not _has_verified_capability(completed_steps, "repository.inspect"):
         failures.append(_failure("REQUIRED_EVIDENCE_MISSING", "Repository inspection evidence is missing.", evidence_type="repository_inspection"))
+    if "repository_source_evidence" in evidence_types and not _has_verified_capability(
+        completed_steps, "repository.analyze"
+    ):
+        failures.append(
+            _failure(
+                "REQUIRED_EVIDENCE_MISSING",
+                "Verified repository source chunks are missing.",
+                evidence_type="repository_source_evidence",
+            )
+        )
     if "browser_runtime_evidence" in evidence_types and not any(
         str(step.get("capability_id") or "").startswith("browser.") and _verified(step) for step in completed_steps
     ):

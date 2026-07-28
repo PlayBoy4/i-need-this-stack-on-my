@@ -383,6 +383,21 @@ class MissionRuntime:
                                 **dict(step["inputs"].get("memory_context") or {}),
                                 "verified_research": research_context,
                             }
+                        if step["inputs"].get("include_verified_runtime_context"):
+                            runtime_context = self._verified_runtime_context(workflow_steps[:index])
+                            if not runtime_context:
+                                raise RuntimeError(
+                                    "model_call failed: no verified runtime evidence was available for synthesis."
+                                )
+                            step["inputs"]["prompt"] = (
+                                f"{step['inputs'].get('prompt', mission['user_goal'])}\n\n"
+                                "Verified runtime evidence:\n"
+                                f"{runtime_context}"
+                            )
+                            step["inputs"]["memory_context"] = {
+                                **dict(step["inputs"].get("memory_context") or {}),
+                                "verified_runtime_evidence": runtime_context,
+                            }
                     if step["step_type"] == "file_create" and step["inputs"].get("content_from_step"):
                         source_step_id = str(step["inputs"]["content_from_step"])
                         content = self._step_output_text(workflow_steps[:index], source_step_id)
@@ -411,6 +426,7 @@ class MissionRuntime:
                     dispatched = self.runtime_dispatcher.dispatch(step, mission=mission, seat_plan=seat_plan)
                     self._record_verification_events(mission, dispatched)
                     self._record_research_events(mission, dispatched)
+                    self._record_repository_events(mission, dispatched)
                     self._record_browser_events(mission, dispatched)
                     self._record_coding_events(mission, dispatched)
                     workflow_steps[index] = dispatched
@@ -814,6 +830,7 @@ class MissionRuntime:
                     step_id=f"step-{index:02d}",
                     contract=(item.get("candidates") or [{}])[0],
                     requirement_name=str(item.get("requirement_name") or item.get("requirement_id") or "capability"),
+                    selection_trace=item.get("selection_trace"),
                 )
                 for index, item in enumerate(capability_resolution["unavailable_capabilities"], start=1)
             ]
@@ -1721,6 +1738,62 @@ class MissionRuntime:
                 self._judge_runtime_step("step-02", mission),
             ]
 
+        repository_summary = self._matches(
+            lowered,
+            (
+                "summarize this repository",
+                "summarise this repository",
+                "summarize the repository",
+                "summarise the repository",
+                "analyze this repository",
+                "analyse this repository",
+                "analyze the repository",
+                "analyse the repository",
+                "repository analysis",
+                "codebase analysis",
+            ),
+        )
+        if repository_summary:
+            return [
+                self._runtime_step(
+                    "step-01",
+                    "shell_command",
+                    "researcher",
+                    "safe_shell",
+                    {"command": "git rev-parse --show-toplevel"},
+                ),
+                self._runtime_step(
+                    "step-02",
+                    "shell_command",
+                    "researcher",
+                    "safe_shell",
+                    {"command": "git status --short"},
+                ),
+                self._runtime_step(
+                    "step-03",
+                    "repository_scan",
+                    "researcher",
+                    "repository_analysis",
+                    {"path": "."},
+                ),
+                self._runtime_step(
+                    "step-04",
+                    "model_call",
+                    "planner",
+                    "openrouter",
+                    {
+                        "prompt": (
+                            "Summarize the repository using only the verified runtime evidence supplied below. "
+                            "Describe its purpose, major components, execution path, and current working-tree state. "
+                            "Cite source chunk IDs and line ranges for code-level claims. Separate observed facts from "
+                            "inference and do not claim files were inspected unless their source chunks appear in the evidence."
+                        ),
+                        "include_verified_runtime_context": True,
+                    },
+                ),
+                self._judge_runtime_step("step-05", mission),
+            ]
+
         if "repository.inspect" in required_capabilities or self._matches(
             lowered,
             ("inspect repository", "inspect the repository", "repository inspection", "repo inspection"),
@@ -2013,6 +2086,28 @@ class MissionRuntime:
             if isinstance(output, dict) and output.get("content"):
                 return str(output["content"])
         return ""
+
+    @staticmethod
+    def _verified_runtime_context(steps: list[dict[str, Any]]) -> str:
+        evidence = []
+        for step in steps:
+            if step.get("status") != "completed":
+                continue
+            verification = step.get("verification") or {}
+            if verification.get("state") != VerificationState.VERIFIED.value:
+                continue
+            if step.get("step_type") in {"model_call", "judge"}:
+                continue
+            evidence.append(
+                {
+                    "step_id": step.get("step_id"),
+                    "step_type": step.get("step_type"),
+                    "capability_id": step.get("capability_id"),
+                    "output": redact_secrets(step.get("output")),
+                    "proof": redact_secrets(step.get("proof")),
+                }
+            )
+        return json.dumps(evidence, sort_keys=True)[:24_000] if evidence else ""
 
     @staticmethod
     def _latest_research_context(steps: list[dict[str, Any]]) -> str:
@@ -2411,6 +2506,12 @@ class MissionRuntime:
         )
 
     @staticmethod
+    def _record_repository_events(mission: dict[str, Any], step: dict[str, Any]) -> None:
+        mission.setdefault("progress_events", []).extend(
+            event for event in step.get("repository_events") or [] if isinstance(event, dict)
+        )
+
+    @staticmethod
     def _record_browser_events(mission: dict[str, Any], step: dict[str, Any]) -> None:
         mission.setdefault("progress_events", []).extend(
             event for event in step.get("browser_events") or [] if isinstance(event, dict)
@@ -2710,11 +2811,16 @@ class MissionRuntime:
         return {}
 
     def _fallback_seat_plan(self, mission: dict[str, Any], warning: str) -> dict[str, Any]:
+        requirements = set((mission.get("mission_requirements") or {}).get("required_capabilities") or [])
+        resolved_connectors = list((mission.get("capability_resolution") or {}).get("required_connectors") or [])
+        connectors = ["local_filesystem", *resolved_connectors]
+        if requirements & {"model.generate", "model.compare", "judge.verify"}:
+            connectors.append("openrouter")
         return {
             "task": mission.get("user_goal"),
             "selected_skill": f"mission.{mission.get('mission_type', 'general')}",
             "mode": "PANEL",
-            "connectors": ["local_filesystem"],
+            "connectors": list(dict.fromkeys(connectors)),
             "seat_assignments": [
                 {"seat": task.get("seat"), "model": task.get("model_key") or self._model_key_for_seat(task.get("seat", "")), "reason": "Mission Runtime fallback"}
                 for task in mission.get("tasks", [])
@@ -3085,6 +3191,10 @@ class MissionRuntime:
             "actual_model",
             "fallback",
             "fallback_reason",
+            "manifest_sha256",
+            "files_read",
+            "chunk_count",
+            "source_content_included",
         )
         for step in mission.get("runtime_steps") or []:
             if step.get("step_type") == "judge":
@@ -3117,6 +3227,9 @@ class MissionRuntime:
                     "status": step.get("status"),
                     "verification_state": verification.get("state"),
                     "proof": selected,
+                    "repository_evidence": self._repository_judge_evidence(output)
+                    if step.get("capability_id") == "repository.analyze"
+                    else [],
                     "result_summary": {
                         key: output.get(key)
                         for key in ("state", "verification_state", "files_changed", "restored_files", "failure_reason")
@@ -3161,6 +3274,31 @@ class MissionRuntime:
             "failure_count": len(failures),
             "artifact_references": payload["artifact_references"],
         }
+
+    @staticmethod
+    def _repository_judge_evidence(output: dict[str, Any]) -> list[dict[str, Any]]:
+        evidence: list[dict[str, Any]] = []
+        remaining_characters = 6_000
+        for chunk in output.get("chunks") or []:
+            if not isinstance(chunk, dict) or remaining_characters <= 0:
+                break
+            content = str(chunk.get("content") or "")
+            excerpt = content[: min(600, remaining_characters)]
+            if not excerpt:
+                continue
+            evidence.append(
+                {
+                    "chunk_id": chunk.get("chunk_id"),
+                    "path": chunk.get("path"),
+                    "start_line": chunk.get("start_line"),
+                    "end_line": chunk.get("end_line"),
+                    "sha256": chunk.get("sha256"),
+                    "content_excerpt": excerpt,
+                    "excerpt_truncated": len(excerpt) < len(content),
+                }
+            )
+            remaining_characters -= len(excerpt)
+        return evidence
 
     def _judge_output_unusable(self, judge_execution: dict[str, Any]) -> bool:
         if not judge_execution.get("ok"):

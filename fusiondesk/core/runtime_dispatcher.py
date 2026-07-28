@@ -22,6 +22,7 @@ from .browser_runtime import BrowserAction, BrowserActionType, BrowserRuntime
 from .coding_runtime import CodingRuntime
 from .flint_retrieval import FlintRetrieval
 from .internet_intelligence import InternetIntelligence, ResearchQuery, ResearchResult, ResearchSource, utc_now as research_utc_now
+from .repository_analysis import RepositoryAnalyzer
 from .verification_contract import VerificationContract, VerificationState
 
 
@@ -66,6 +67,7 @@ class RuntimeDispatcher:
         "research.extract": "internet_intelligence:research_extract",
         "research.synthesize": "internet_intelligence:research_synthesize",
         "repository.inspect": "safe_shell:shell_command",
+        "repository.analyze": "repository_analysis:repository_scan",
         "local_api.get": "local_api:local_api_get",
         "judge.verify": "openrouter:judge",
     }
@@ -81,6 +83,7 @@ class RuntimeDispatcher:
         internet_intelligence: InternetIntelligence | None = None,
         browser_runtime: BrowserRuntime | None = None,
         coding_runtime: CodingRuntime | None = None,
+        repository_analyzer: RepositoryAnalyzer | None = None,
     ):
         self.root = Path(root).resolve()
         self.model_router = model_router
@@ -90,10 +93,19 @@ class RuntimeDispatcher:
         self.internet_intelligence = internet_intelligence or InternetIntelligence()
         self.browser_runtime = browser_runtime or BrowserRuntime(root=self.root)
         self.coding_runtime = coding_runtime or CodingRuntime(root=self.root)
+        self.repository_analyzer = repository_analyzer or RepositoryAnalyzer(self.root)
 
     def dispatch(self, step: dict[str, Any], *, mission: dict[str, Any], seat_plan: dict[str, Any]) -> dict[str, Any]:
         started = time.perf_counter()
-        result = {**step, "status": "running", "output": None, "error": None, "proof": {}}
+        dispatch_trace = self._dispatch_trace(step)
+        result = {
+            **step,
+            "status": "running",
+            "output": None,
+            "error": None,
+            "proof": {"dispatch_trace": dispatch_trace},
+            "dispatch_trace": dispatch_trace,
+        }
         capability_error = self._validate_capability_contract(step)
         if capability_error:
             result["status"] = "failed"
@@ -102,6 +114,7 @@ class RuntimeDispatcher:
                 "capability_id": step.get("capability_id"),
                 "capability_status": (step.get("capability_contract") or {}).get("status"),
                 "contract_valid": False,
+                "dispatch_trace": dispatch_trace,
             }
             result["elapsed_ms"] = round((time.perf_counter() - started) * 1000, 2)
             return self._finalize_verification(result, step, mission=mission, seat_plan=seat_plan)
@@ -109,7 +122,7 @@ class RuntimeDispatcher:
         if approval:
             result["status"] = "waiting_for_approval"
             result["error"] = approval["reason"]
-            result["proof"] = {"approval_required": True, **approval}
+            result["proof"] = {"approval_required": True, **approval, "dispatch_trace": dispatch_trace}
             result["elapsed_ms"] = round((time.perf_counter() - started) * 1000, 2)
             return self._finalize_verification(result, step, mission=mission, seat_plan=seat_plan)
 
@@ -128,10 +141,16 @@ class RuntimeDispatcher:
                 "next_setup_action": inputs.get("next_setup_action"),
                 "restart_required": bool(inputs.get("restart_required")),
             }
-            result["proof"] = {"runtime": "unavailable", "reachable": False, **result["output"]}
+            result["proof"] = {
+                "runtime": "unavailable",
+                "reachable": False,
+                **result["output"],
+                "dispatch_trace": dispatch_trace,
+            }
             result["proof"]["capability_id"] = step.get("capability_id")
             result["elapsed_ms"] = round((time.perf_counter() - started) * 1000, 2)
             return self._finalize_verification(result, step, mission=mission, seat_plan=seat_plan)
+        dispatch_trace["runtime_adapter_invoked"] = self._runtime_adapter_for_step(step)
         try:
             if step_type == "file_create":
                 result.update(self._file_create(step))
@@ -141,6 +160,8 @@ class RuntimeDispatcher:
                 result.update(self._file_update(step))
             elif step_type == "directory_list":
                 result.update(self._directory_list(step))
+            elif step_type == "repository_scan":
+                result.update(self._repository_scan(step))
             elif step_type == "browser_open":
                 result.update(self._browser_open(step))
             elif step_type == "browser_action":
@@ -183,8 +204,78 @@ class RuntimeDispatcher:
                     "contract_valid": True,
                 }
             )
+        result.setdefault("proof", {})["dispatch_trace"] = dispatch_trace
         result["elapsed_ms"] = round((time.perf_counter() - started) * 1000, 2)
         return self._finalize_verification(result, step, mission=mission, seat_plan=effective_seat_plan)
+
+    def _dispatch_trace(self, step: dict[str, Any]) -> dict[str, Any]:
+        supplied = step.get("capability_selection_trace")
+        if isinstance(supplied, dict):
+            trace = {
+                "requested_capability_or_intent": supplied.get("requested_capability_or_intent"),
+                "requirement_id": supplied.get("requirement_id"),
+                "requirement_name": supplied.get("requirement_name"),
+                "decision_policy": supplied.get("decision_policy"),
+                "candidate_capabilities": [
+                    dict(candidate)
+                    for candidate in supplied.get("candidate_capabilities") or []
+                    if isinstance(candidate, dict)
+                ],
+                "selected_capability": supplied.get("selected_capability"),
+                "selection_rationale": supplied.get("selection_rationale"),
+                "runtime_adapter_invoked": None,
+            }
+            return trace
+
+        capability_id = str(
+            step.get("capability_id")
+            or step.get("requested_capability_id")
+            or self._capability_for_unbound_step(step)
+        )
+        contract = step.get("capability_contract") if isinstance(step.get("capability_contract"), dict) else {}
+        return {
+            "requested_capability_or_intent": capability_id,
+            "requirement_id": None,
+            "requirement_name": f"Direct runtime step {step.get('step_type') or 'unknown'}",
+            "decision_policy": "direct_bound_step_no_resolver_candidates",
+            "candidate_capabilities": [
+                {
+                    "capability_id": capability_id,
+                    "order": 0,
+                    "status": contract.get("status") or "DIRECT",
+                    "runtime": contract.get("runtime") or step.get("runtime"),
+                    "adapter": contract.get("adapter") or str(step.get("step_type") or ""),
+                    "considered": True,
+                    "executable": self._runtime_adapter_for_step(step) is not None,
+                    "selected": True,
+                    "selection_rationale": "Caller supplied a direct runtime step; no resolver candidate set was present.",
+                    "rejection_reason": None,
+                }
+            ],
+            "selected_capability": capability_id,
+            "selection_rationale": "Caller supplied a direct runtime step; no resolver candidate set was present.",
+            "runtime_adapter_invoked": None,
+        }
+
+    def _runtime_adapter_for_step(self, step: dict[str, Any]) -> str | None:
+        capability_id = str(step.get("capability_id") or "")
+        if capability_id and capability_id in self.CAPABILITY_RUNTIMES:
+            return self.CAPABILITY_RUNTIMES[capability_id]
+        step_type = str(step.get("step_type") or "")
+        if step_type == "capability_unavailable":
+            return None
+        runtime = str(step.get("runtime") or "").strip()
+        return f"{runtime}:{step_type}" if runtime and step_type else None
+
+    @staticmethod
+    def _capability_for_unbound_step(step: dict[str, Any]) -> str:
+        step_type = str(step.get("step_type") or "")
+        matches = [
+            capability_id
+            for capability_id, runtime_mapping in RuntimeDispatcher.CAPABILITY_RUNTIMES.items()
+            if runtime_mapping.partition(":")[2] == step_type
+        ]
+        return matches[0] if len(matches) == 1 else f"runtime.{step_type or 'unknown'}"
 
     @staticmethod
     def _seat_plan_for_step(step: dict[str, Any], seat_plan: dict[str, Any]) -> dict[str, Any]:
@@ -297,6 +388,35 @@ class RuntimeDispatcher:
         return {
             "output": {"path": str(path), "entries": entries},
             "proof": {"path": str(path), "exists": True, "entry_count": len(entries)},
+        }
+
+    def _repository_scan(self, step: dict[str, Any]) -> dict[str, Any]:
+        inputs = dict(step.get("inputs") or {})
+        scan = self.repository_analyzer.scan(str(inputs.get("path") or "."))
+        chunks = scan.get("chunks") or []
+        files = scan.get("files_read") or []
+        proof = {
+            "runtime": "repository_analysis",
+            "scan_root": scan.get("scan_root"),
+            "files_discovered": scan.get("files_discovered"),
+            "files_read": len(files),
+            "chunk_count": len(chunks),
+            "content_bytes": sum(
+                len(str(chunk.get("content") or "").encode("utf-8"))
+                for chunk in chunks
+            ),
+            "manifest_sha256": scan.get("manifest_sha256"),
+            "source_content_included": bool(chunks) and all(chunk.get("content") for chunk in chunks),
+            "chunk_hashes_recorded": bool(chunks) and all(chunk.get("sha256") for chunk in chunks),
+            "line_ranges_recorded": bool(chunks)
+            and all(chunk.get("start_line") and chunk.get("end_line") for chunk in chunks),
+            "sensitive_paths_excluded": True,
+            "truncated": bool(scan.get("truncated")),
+        }
+        return {
+            "output": scan,
+            "proof": proof,
+            "repository_events": list(scan.get("events") or []),
         }
 
     def _browser_open(self, step: dict[str, Any]) -> dict[str, Any]:

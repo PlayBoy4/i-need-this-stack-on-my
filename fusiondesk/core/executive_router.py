@@ -21,7 +21,14 @@ from .mission_requirements import MissionRequirements
 INTENT_CAPABILITIES = {
     "research": ("research.search", "research.extract", "research.synthesize", "judge.verify", "memory.retrieve", "memory.save"),
     "build": ("coding.inspect", "coding.patch.propose", "coding.patch.apply", "test.run", "judge.verify", "memory.retrieve", "memory.save"),
-    "inspect": ("repository.inspect", "file.read", "model.generate", "judge.verify", "memory.retrieve", "memory.save"),
+    "inspect": (
+        "repository.inspect",
+        "repository.analyze",
+        "model.generate",
+        "judge.verify",
+        "memory.retrieve",
+        "memory.save",
+    ),
     "analyze": ("file.read", "model.generate", "judge.verify", "memory.retrieve", "memory.save"),
     "execute": ("process.run", "judge.verify", "memory.save"),
     "create_ticket": ("repository.inspect", "model.generate", "judge.verify", "memory.retrieve", "memory.save"),
@@ -166,7 +173,19 @@ class ExecutiveRouter:
         text = command_text.casefold()
         patterns: Sequence[tuple[str, tuple[str, ...]]] = (
             ("create_ticket", ("create ticket", "open ticket", "engineering ticket")),
-            ("inspect", ("inspect", "review repository", "review registry", "audit repository")),
+            (
+                "inspect",
+                (
+                    "inspect",
+                    "review repository",
+                    "review registry",
+                    "audit repository",
+                    "summarize this repository",
+                    "summarise this repository",
+                    "summarize the repository",
+                    "summarise the repository",
+                ),
+            ),
             ("research", ("research", "investigate", "find out", "find ", "search", "online sources", "public sources")),
             ("build", ("build", "implement", "code", "develop", "fix")),
             ("monitor", ("monitor", "watch", "track", "alert")),

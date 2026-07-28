@@ -71,6 +71,17 @@ def test_command_creation_and_intent_extraction():
     assert [event["stage"] for event in command.events] == ["command.received", "command.interpreted"]
 
 
+def test_repository_summary_is_inspection_intent():
+    command = ExecutiveRouter().interpret("Summarize this repository.")
+
+    assert command.intent.intent_type == "inspect"
+    assert command.intent.required_capabilities[:3] == (
+        "repository.inspect",
+        "repository.analyze",
+        "model.generate",
+    )
+
+
 def test_router_decides_without_executing():
     router = ExecutiveRouter()
     command = router.interpret("Research browser automation capabilities")

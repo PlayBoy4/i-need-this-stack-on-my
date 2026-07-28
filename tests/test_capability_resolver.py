@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 
 from fusiondesk.core import CapabilityResolver, RuntimeDispatcher
+from fusiondesk.core.capability_resolver import DECLARED_FALLBACKS
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -238,3 +239,57 @@ def test_bound_runtime_step_is_enforced_by_dispatcher(tmp_path):
     assert result["status"] == "completed"
     assert result["proof"]["capability_id"] == "file.read"
     assert result["proof"]["contract_valid"] is True
+
+
+def test_selection_trace_proves_file_read_was_never_considered():
+    resolver = resolver_with_rows(
+        [access_row("file.search", "local_filesystem", runtime="filesystem:directory_list")]
+    )
+
+    result = resolver.resolve("List files", required_capabilities=["file.search"])
+    trace = result["available_paths"][0]["selection_trace"]
+
+    assert trace["requested_capability_or_intent"] == "file.search"
+    assert [item["capability_id"] for item in trace["candidate_capabilities"]] == ["file.search"]
+    assert all(item["capability_id"] != "file.read" for item in trace["candidate_capabilities"])
+
+
+def test_selection_trace_proves_file_read_was_selected_after_rejection(monkeypatch):
+    monkeypatch.setitem(DECLARED_FALLBACKS, "file.write", ["file.read"])
+    resolver = resolver_with_rows(
+        [
+            access_row("file.write", "local_filesystem", state="REGISTERED_BUT_NOT_WIRED"),
+            access_row("file.read", "local_filesystem", runtime="filesystem:file_read"),
+        ]
+    )
+
+    result = resolver.resolve("Inspect a file", required_capabilities=["file.write"])
+    trace = result["available_paths"][0]["selection_trace"]
+    candidates = trace["candidate_capabilities"]
+
+    assert trace["selected_capability"] == "file.read"
+    assert candidates[0]["capability_id"] == "file.write"
+    assert candidates[0]["considered"] is True
+    assert candidates[0]["selected"] is False
+    assert candidates[0]["rejection_reason"]
+    assert candidates[1]["capability_id"] == "file.read"
+    assert candidates[1]["selected"] is True
+
+
+def test_selection_trace_proves_file_read_was_shadowed_by_policy(monkeypatch):
+    monkeypatch.setitem(DECLARED_FALLBACKS, "file.write", ["file.read"])
+    resolver = resolver_with_rows(
+        [
+            access_row("file.write", "local_filesystem", runtime="filesystem:file_create"),
+            access_row("file.read", "local_filesystem", runtime="filesystem:file_read"),
+        ]
+    )
+
+    result = resolver.resolve("Create an artifact", required_capabilities=["file.write"])
+    trace = result["available_paths"][0]["selection_trace"]
+    file_read = trace["candidate_capabilities"][1]
+
+    assert trace["selected_capability"] == "file.write"
+    assert file_read["capability_id"] == "file.read"
+    assert file_read["considered"] is False
+    assert "Shadowed by earlier executable candidate file.write" in file_read["rejection_reason"]

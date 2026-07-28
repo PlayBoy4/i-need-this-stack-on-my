@@ -72,6 +72,94 @@ def test_filesystem_create_read_and_sha256_are_real(tmp_path):
     assert len(created["proof"]["sha256"]) == 64
     assert read["output"]["content"] == "real proof"
     assert read["proof"]["sha256"] == created["proof"]["sha256"]
+    assert read["dispatch_trace"]["requested_capability_or_intent"] == "file.read"
+    assert read["dispatch_trace"]["selected_capability"] == "file.read"
+    assert read["dispatch_trace"]["runtime_adapter_invoked"] == "filesystem:file_read"
+    assert read["proof"]["dispatch_trace"] == read["dispatch_trace"]
+
+
+def test_dispatch_preserves_resolver_candidates_rejections_and_adapter(tmp_path):
+    (tmp_path / "proof.txt").write_text("verified")
+    dispatcher = RuntimeDispatcher(root=tmp_path)
+    read_step = step("file_read", {"path": "proof.txt"})
+    read_step.update(
+        {
+            "requested_capability_id": "repo.read",
+            "capability_id": "file.read",
+            "capability_contract": {
+                "capability_id": "file.read",
+                "status": "LIVE",
+                "runtime": "filesystem",
+                "adapter": "file_read",
+            },
+            "capability_selection_trace": {
+                "requested_capability_or_intent": "repo.read",
+                "requirement_id": "repository_read",
+                "requirement_name": "Repository read",
+                "decision_policy": "declared_candidate_order_first_executable",
+                "candidate_capabilities": [
+                    {
+                        "capability_id": "repo.read",
+                        "order": 0,
+                        "status": "MISSING_ADAPTER",
+                        "runtime": None,
+                        "adapter": None,
+                        "considered": True,
+                        "executable": False,
+                        "selected": False,
+                        "selection_rationale": None,
+                        "rejection_reason": "No runtime adapter is wired.",
+                    },
+                    {
+                        "capability_id": "file.read",
+                        "order": 1,
+                        "status": "LIVE",
+                        "runtime": "filesystem",
+                        "adapter": "file_read",
+                        "considered": True,
+                        "executable": True,
+                        "selected": True,
+                        "selection_rationale": "First executable capability in declared candidate order.",
+                        "rejection_reason": None,
+                    },
+                ],
+                "selected_capability": "file.read",
+                "selection_rationale": "Selected the first executable capability in declared candidate order.",
+            },
+        }
+    )
+
+    result = dispatcher.dispatch(read_step, mission={}, seat_plan={})
+    trace = result["dispatch_trace"]
+
+    assert result["status"] == "completed"
+    assert trace["requested_capability_or_intent"] == "repo.read"
+    assert [item["capability_id"] for item in trace["candidate_capabilities"]] == ["repo.read", "file.read"]
+    assert trace["candidate_capabilities"][0]["rejection_reason"] == "No runtime adapter is wired."
+    assert trace["selected_capability"] == "file.read"
+    assert trace["runtime_adapter_invoked"] == "filesystem:file_read"
+
+
+def test_dispatch_records_no_adapter_invocation_when_contract_is_rejected(tmp_path):
+    dispatcher = RuntimeDispatcher(root=tmp_path)
+    read_step = step("file_read", {"path": "proof.txt"})
+    read_step.update(
+        {
+            "capability_id": "file.read",
+            "capability_contract": {
+                "capability_id": "file.read",
+                "status": "MISSING_ADAPTER",
+                "runtime": "filesystem",
+                "adapter": None,
+            },
+        }
+    )
+
+    result = dispatcher.dispatch(read_step, mission={}, seat_plan={})
+
+    assert result["status"] == "failed"
+    assert result["dispatch_trace"]["selected_capability"] == "file.read"
+    assert result["dispatch_trace"]["runtime_adapter_invoked"] is None
 
 
 def test_directory_list_returns_actual_entries(tmp_path):
@@ -210,3 +298,8 @@ def test_every_completed_mission_has_required_events_and_proof(tmp_path):
     assert mission["status"] == "complete"
     assert {"mission.created", "workflow.generated", "seat.assigned", "runtime.called", "judge.started", "judge.completed", "memory.saved", "mission.completed"} <= stages
     assert all(step.get("proof") for step in mission["execution"]["runtime_steps"])
+    assert all(step.get("dispatch_trace") for step in mission["execution"]["runtime_steps"])
+    assert all(
+        "runtime_adapter_invoked" in step["dispatch_trace"]
+        for step in mission["execution"]["runtime_steps"]
+    )

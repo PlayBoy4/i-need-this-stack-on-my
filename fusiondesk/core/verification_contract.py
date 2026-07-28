@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from enum import Enum
@@ -238,6 +239,8 @@ class VerificationContract:
             return self._verify_filesystem(request, evidence)
         if capability in {"process.run", "repository.inspect"}:
             return self._verify_shell(request, evidence)
+        if capability == "repository.analyze":
+            return self._verify_repository_analysis(evidence)
         if capability in {"model.generate", "model.route", "model.compare", "judge.verify"}:
             return self._verify_model(request, evidence)
         if capability in {"memory.save", "memory.recall", "memory.retrieve"}:
@@ -376,6 +379,104 @@ class VerificationContract:
                 failures.append(
                     FailureReason("inspection_source_missing", "Repository inspection source was not recorded.", "input_summary.command")
                 )
+        return self._strict_result(failures)
+
+    def _verify_repository_analysis(
+        self,
+        evidence: Mapping[str, Any],
+    ) -> tuple[VerificationState, list[FailureReason], float]:
+        proof = evidence["proof"]
+        output = evidence.get("output", {})
+        chunks = output.get("chunks") if isinstance(output, Mapping) else []
+        files = output.get("files_read") if isinstance(output, Mapping) else []
+        failures: list[FailureReason] = []
+        if proof.get("runtime") != "repository_analysis":
+            failures.append(
+                FailureReason(
+                    "repository_runtime_invalid",
+                    "Repository analysis did not use the bounded repository runtime.",
+                    "proof.runtime",
+                )
+            )
+        if not files or proof.get("files_read") != len(files):
+            failures.append(
+                FailureReason(
+                    "repository_files_missing",
+                    "Repository analysis did not record source file evidence.",
+                    "output.files_read",
+                )
+            )
+        if not chunks or proof.get("chunk_count") != len(chunks):
+            failures.append(
+                FailureReason(
+                    "repository_chunks_missing",
+                    "Repository analysis did not produce source chunks.",
+                    "output.chunks",
+                )
+            )
+        if proof.get("source_content_included") is not True:
+            failures.append(
+                FailureReason(
+                    "repository_content_missing",
+                    "Repository chunk content was not included in evidence.",
+                    "proof.source_content_included",
+                )
+            )
+        if proof.get("sensitive_paths_excluded") is not True:
+            failures.append(
+                FailureReason(
+                    "repository_exclusion_unproven",
+                    "Sensitive repository paths were not proven excluded.",
+                    "proof.sensitive_paths_excluded",
+                )
+            )
+        for chunk in chunks or []:
+            content = str(chunk.get("content") or "")
+            path = str(chunk.get("path") or "")
+            digest = hashlib.sha256(content.encode("utf-8")).hexdigest()
+            if not path or not content:
+                failures.append(
+                    FailureReason(
+                        "repository_chunk_incomplete",
+                        "A repository chunk lacks path or source content.",
+                        "output.chunks",
+                    )
+                )
+                continue
+            if digest != chunk.get("sha256"):
+                failures.append(
+                    FailureReason(
+                        "repository_chunk_hash_mismatch",
+                        f"Repository chunk hash does not match content for {path}.",
+                        "output.chunks.sha256",
+                    )
+                )
+            if not chunk.get("start_line") or not chunk.get("end_line"):
+                failures.append(
+                    FailureReason(
+                        "repository_line_range_missing",
+                        f"Repository chunk line range is missing for {path}.",
+                        "output.chunks",
+                    )
+                )
+            lowered = path.casefold()
+            if lowered == ".env" or lowered.startswith(".env.") or "phone/claude-screen-to-phone" in lowered:
+                failures.append(
+                    FailureReason(
+                        "repository_sensitive_path_included",
+                        f"Sensitive or excluded path entered repository evidence: {path}.",
+                        "output.chunks.path",
+                    )
+                )
+        manifest = str(proof.get("manifest_sha256") or "")
+        if len(manifest) != 64:
+            failures.append(
+                FailureReason(
+                    "repository_manifest_missing",
+                    "Repository evidence manifest SHA-256 is missing.",
+                    "proof.manifest_sha256",
+                )
+            )
         return self._strict_result(failures)
 
     def _verify_model(
@@ -709,6 +810,8 @@ class VerificationContract:
                 result["content"] = inputs["content"]
         elif capability in {"process.run", "repository.inspect", "browser.open"}:
             result.update({"executed": True, "exit_code": 0, "output_captured": True})
+        elif capability == "repository.analyze":
+            result.update({"source_files": True, "source_chunks": True, "content_hashes": True})
         elif capability in {"model.generate", "model.route", "model.compare", "judge.verify"}:
             result.update({"response_exists": True, "model_truth": True})
             if capability in {"model.compare", "judge.verify"}:
@@ -823,6 +926,7 @@ class VerificationContract:
             "research_extract": "research.extract",
             "research_synthesize": "research.synthesize",
             "local_api_get": "local_api.get",
+            "repository_scan": "repository.analyze",
         }
         if step_type == "shell_command":
             inputs = step.get("inputs") if isinstance(step.get("inputs"), Mapping) else {}
@@ -842,6 +946,7 @@ class VerificationContract:
             "file.patch": "file existence, content, and checksum transition proof",
             "process.run": "command, exit code, stdout, and stderr proof",
             "repository.inspect": "inspected path or command with source-recorded result",
+            "repository.analyze": "bounded source scan with file hashes, chunk hashes, line ranges, and content evidence",
             "browser.open": "browser command and successful exit proof",
             "browser.session.create": "live Chrome process and CDP session proof",
             "browser.navigate": "requested URL, final URL, title, load, and timestamp proof",

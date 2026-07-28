@@ -182,6 +182,7 @@
         "file.write",
         "file.patch",
         "process.run",
+        "repository.analyze",
         "test.run"
       ],
       "risk_notes": [
