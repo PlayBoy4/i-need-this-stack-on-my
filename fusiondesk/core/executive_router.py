@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from fusiondesk.core.executive_protocol import ExecutiveEvent, ExecutiveProtocol
+
 import re
 import uuid
 from dataclasses import dataclass
@@ -20,7 +22,17 @@ from .mission_requirements import MissionRequirements
 
 INTENT_CAPABILITIES = {
     "research": ("research.search", "research.extract", "research.synthesize", "judge.verify", "memory.retrieve", "memory.save"),
-    "build": ("coding.inspect", "coding.patch.propose", "coding.patch.apply", "test.run", "judge.verify", "memory.retrieve", "memory.save"),
+    "build": (
+        "repository.analyze",
+        "model.generate",
+        "coding.workspace.create",
+        "coding.patch.propose",
+        "coding.patch.apply",
+        "test.run",
+        "judge.verify",
+        "memory.retrieve",
+        "memory.save",
+    ),
     "inspect": (
         "repository.inspect",
         "repository.analyze",
@@ -34,6 +46,8 @@ INTENT_CAPABILITIES = {
     "create_ticket": ("repository.inspect", "model.generate", "judge.verify", "memory.retrieve", "memory.save"),
     "recommend": ("repository.inspect", "model.generate", "judge.verify", "memory.retrieve", "memory.save"),
     "monitor": ("local_api.get", "memory.retrieve", "memory.save"),
+    "document": ("file.read", "model.generate", "file.write", "judge.verify", "memory.retrieve", "memory.save"),
+    "automation": ("judge.verify", "memory.retrieve", "memory.save"),
 }
 
 
@@ -91,9 +105,9 @@ class ExecutiveRouter:
             success_criteria=intent.success_criteria,
         )
         events = (
-            self._event("command.received", "Executive command received.", command_id, source=source_value.value),
+            self._event(ExecutiveEvent.COMMAND_RECEIVED, "Executive command received.", command_id, source=source_value.value),
             self._event(
-                "command.interpreted",
+                ExecutiveEvent.COMMAND_INTERPRETED,
                 f"Command interpreted as {intent_type} intent.",
                 command_id,
                 intent=intent_type,
@@ -154,7 +168,7 @@ class ExecutiveRouter:
     @staticmethod
     def routed_event(command: ExecutiveCommand, decision: ExecutiveRouteDecision) -> dict[str, Any]:
         return ExecutiveRouter._event(
-            "command.routed",
+            ExecutiveEvent.COMMAND_ROUTED,
             f"Command routed to {decision.primary_route.replace('_', ' ')} through Mission Runtime.",
             command.command_id,
             route=decision.primary_route,
@@ -184,16 +198,28 @@ class ExecutiveRouter:
                     "summarise this repository",
                     "summarize the repository",
                     "summarise the repository",
+                    "analyze this repository",
+                    "analyse this repository",
+                    "analyze the repository",
+                    "analyse the repository",
                 ),
             ),
+            ("document", ("create a resume", "cover letter", "application tracker", "import document")),
+            ("automation", ("automate", "automation workflow", "scheduled workflow", "scheduler")),
             ("research", ("research", "investigate", "find out", "find ", "search", "online sources", "public sources")),
-            ("build", ("build", "implement", "code", "develop", "fix")),
+            ("build", ("build", "implement", "code", "develop", "fix", "add feature")),
             ("monitor", ("monitor", "watch", "track", "alert")),
             ("analyze", ("analyze", "analyse", "evaluate", "compare")),
             ("recommend", ("recommend", "advise", "suggest")),
             ("execute", ("execute", "run", "perform")),
         )
         for intent_type, keywords in patterns:
+            if intent_type == "build":
+                if re.search(r"\b(?:build|implement|code|develop|fix)\b", text) or re.search(
+                    r"\badd\s+(?:a\s+)?feature\b", text
+                ):
+                    return intent_type, 0.95
+                continue
             if ExecutiveRouter._contains(text, keywords):
                 return intent_type, 0.95
         return "analyze", 0.6
@@ -245,7 +271,8 @@ class ExecutiveRouter:
             raise ValueError(f"unsupported {label}; expected one of: {allowed}") from exc
 
     @staticmethod
-    def _event(stage: str, message: str, command_id: str, **metadata: Any) -> dict[str, Any]:
+    def _event(stage: ExecutiveEvent | str, message: str, command_id: str, **metadata: Any) -> dict[str, Any]:
+        stage = ExecutiveProtocol.event_name(stage)
         return {
             "at": utc_now(),
             "stage": stage,

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from fusiondesk.core.executive_protocol import ExecutiveEvent, ExecutiveProtocol
+
 import json
 import os
 import tempfile
@@ -195,7 +197,7 @@ class ExecutivePlanner:
         if not isinstance(command, ExecutiveCommand):
             raise TypeError("ExecutivePlanner requires an ExecutiveCommand")
         plan_id = f"plan-{uuid.uuid4().hex[:12]}"
-        events = [self._event("planner.started", "Executive planning started.", plan_id, command.command_id)]
+        events = [self._event(ExecutiveEvent.PLANNER_STARTED, "Executive planning started.", plan_id, command.command_id)]
         self.last_events = events
         try:
             route = route_decision or self.executive_router.decide(command)
@@ -203,7 +205,7 @@ class ExecutivePlanner:
             memory = self.flint_retrieval.context_for(command.raw_input, limit=5)
             events.append(
                 self._event(
-                    "planner.researching",
+                    ExecutiveEvent.PLANNER_RESEARCHING,
                     f"Planner reviewed {memory.get('result_count', 0)} trusted Flint record(s).",
                     plan_id,
                     command.command_id,
@@ -221,7 +223,7 @@ class ExecutivePlanner:
             gaps = self._capability_gaps(command, route, resolution, catalog)
             events.append(
                 self._event(
-                    "planner.capability_analysis",
+                    ExecutiveEvent.PLANNER_CAPABILITY_ANALYSIS,
                     f"Planner found {len(available)} available and {len(gaps)} missing capability path(s).",
                     plan_id,
                     command.command_id,
@@ -298,7 +300,7 @@ class ExecutivePlanner:
             }
             events.append(
                 self._event(
-                    "planner.recommendation_created",
+                    ExecutiveEvent.PLANNER_RECOMMENDATION_CREATED,
                     "Evidence-backed Executive recommendation created; downstream verification is still required.",
                     plan_id,
                     command.command_id,
@@ -325,7 +327,7 @@ class ExecutivePlanner:
             self.last_events = [dict(event) for event in events]
             return result
         except Exception as exc:
-            events.append(self._event("planner.failed", f"Executive planning failed: {exc}", plan_id, command.command_id))
+            events.append(self._event(ExecutiveEvent.PLANNER_FAILED, f"Executive planning failed: {exc}", plan_id, command.command_id))
             self.last_events = [dict(event) for event in events]
             raise PlannerFailure(str(exc), events) from exc
 
@@ -749,7 +751,8 @@ class ExecutivePlanner:
                 os.unlink(temporary)
 
     @staticmethod
-    def _event(stage: str, message: str, plan_id: str, command_id: str, **metadata: Any) -> dict[str, Any]:
+    def _event(stage: ExecutiveEvent | str, message: str, plan_id: str, command_id: str, **metadata: Any) -> dict[str, Any]:
+        stage = ExecutiveProtocol.event_name(stage)
         return {
             "at": utc_now(),
             "stage": stage,
