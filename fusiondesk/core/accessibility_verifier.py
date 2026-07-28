@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from fusiondesk.core.executive_protocol import ExecutiveEvent, ExecutiveProtocol
+
 import json
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -105,7 +107,7 @@ class AccessibilityVerifier:
         self.token_validator = token_validator or DesignTokenValidator()
 
     def audit_static(self) -> dict[str, Any]:
-        events = [self._event("design.accessibility.started", "Accessibility audit started.")]
+        events = [self._event(ExecutiveEvent.DESIGN_ACCESSIBILITY_STARTED, "Accessibility audit started.")]
         parser = _AccessibilityParser()
         parser.feed(self.html_path.read_text(encoding="utf-8"))
         css = self.css_path.read_text(encoding="utf-8")
@@ -155,7 +157,7 @@ class AccessibilityVerifier:
         reduced_motion: bool = False,
     ) -> dict[str, Any]:
         runtime = browser_runtime or BrowserRuntime(root=ROOT)
-        events = [self._event("design.accessibility.started", "Rendered accessibility audit started.", viewport=dict(viewport))]
+        events = [self._event(ExecutiveEvent.DESIGN_ACCESSIBILITY_STARTED, "Rendered accessibility audit started.", viewport=dict(viewport))]
         session_result = runtime.execute(
             BrowserAction("a11y-session", "", BrowserActionType.SESSION_CREATE, timeout_seconds=10),
             mission_id=mission_id,
@@ -309,7 +311,7 @@ class AccessibilityVerifier:
             for item in checks
         )
         state = "FAILED" if required_failed else "PASSED"
-        events.append(self._event("design.accessibility.completed", f"Accessibility audit completed with {state}.", state=state))
+        events.append(self._event(ExecutiveEvent.DESIGN_ACCESSIBILITY_COMPLETED, f"Accessibility audit completed with {state}.", state=state))
         return {
             "state": state,
             "checks": [item.to_dict() for item in checks],
@@ -322,7 +324,8 @@ class AccessibilityVerifier:
         }
 
     @staticmethod
-    def _event(stage: str, message: str, **metadata: Any) -> dict[str, Any]:
+    def _event(stage: ExecutiveEvent | str, message: str, **metadata: Any) -> dict[str, Any]:
+        stage = ExecutiveProtocol.event_name(stage)
         return {"at": utc_now(), "stage": stage, "type": stage, "message": message, **metadata}
 
 

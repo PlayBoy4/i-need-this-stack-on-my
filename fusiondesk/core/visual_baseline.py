@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from fusiondesk.core.executive_protocol import ExecutiveEvent, ExecutiveProtocol
+
 import hashlib
 import json
 import shutil
@@ -77,7 +79,7 @@ class VisualBaselineManager:
     ) -> VisualBaselineRecord:
         safe_name = self._safe_name(name)
         events = [
-            self._event("design.baseline.capture.started", f"Capturing visual baseline {safe_name}.", name=safe_name)
+            self._event(ExecutiveEvent.DESIGN_BASELINE_CAPTURE_STARTED, f"Capturing visual baseline {safe_name}.", name=safe_name)
         ]
         runtime = browser_runtime or BrowserRuntime(root=self.root)
         mission_id = f"design-baseline-{safe_name}"
@@ -216,7 +218,7 @@ class VisualBaselineManager:
             metadata_path.write_text(json.dumps(record.to_dict(), indent=2, sort_keys=True) + "\n", encoding="utf-8")
             events.append(
                 self._event(
-                    "design.baseline.capture.completed",
+                    ExecutiveEvent.DESIGN_BASELINE_CAPTURE_COMPLETED,
                     f"Captured visual baseline {safe_name}.",
                     name=safe_name,
                     screenshot_hash=current_hash,
@@ -224,7 +226,7 @@ class VisualBaselineManager:
             )
             events.append(
                 self._event(
-                    "design.visual_diff.completed",
+                    ExecutiveEvent.DESIGN_VISUAL_DIFF_COMPLETED,
                     f"Visual comparison for {safe_name} is {diff['state']}.",
                     name=safe_name,
                     state=diff["state"],
@@ -289,7 +291,8 @@ class VisualBaselineManager:
         return hashlib.sha256(path.read_bytes()).hexdigest()
 
     @staticmethod
-    def _event(stage: str, message: str, **metadata: Any) -> dict[str, Any]:
+    def _event(stage: ExecutiveEvent | str, message: str, **metadata: Any) -> dict[str, Any]:
+        stage = ExecutiveProtocol.event_name(stage)
         return {"at": utc_now(), "stage": stage, "type": stage, "message": message, **metadata}
 
 

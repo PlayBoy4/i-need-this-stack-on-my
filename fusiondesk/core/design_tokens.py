@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from fusiondesk.core.executive_protocol import ExecutiveEvent, ExecutiveProtocol
+
 import json
 import re
 from dataclasses import dataclass, field
@@ -108,14 +110,14 @@ class DesignTokenValidator:
         self.app_css_path = Path(app_css_path)
 
     def validate(self) -> DesignTokenValidation:
-        events = [self._event("design.tokens.validation.started", "Design-token validation started.")]
+        events = [self._event(ExecutiveEvent.DESIGN_TOKENS_VALIDATION_STARTED, "Design-token validation started.")]
         issues: list[DesignValidationIssue] = []
         try:
             tokens = json.loads(self.token_path.read_text(encoding="utf-8"))
         except Exception as exc:
             issues.append(DesignValidationIssue("TOKEN_SOURCE_INVALID", str(exc), str(self.token_path)))
             result = DesignTokenValidation("FAILED", issues=issues, events=events)
-            result.events.append(self._event("design.tokens.validation.completed", "Design-token validation failed.", state="FAILED"))
+            result.events.append(self._event(ExecutiveEvent.DESIGN_TOKENS_VALIDATION_COMPLETED, "Design-token validation failed.", state="FAILED"))
             return result
 
         missing_groups = sorted(REQUIRED_GROUPS - set(tokens))
@@ -184,7 +186,7 @@ class DesignTokenValidator:
         )
         result.events.append(
             self._event(
-                "design.tokens.validation.completed",
+                ExecutiveEvent.DESIGN_TOKENS_VALIDATION_COMPLETED,
                 f"Design-token validation completed with {state}.",
                 state=state,
                 issue_count=len(issues),
@@ -397,7 +399,8 @@ class DesignTokenValidator:
         return (max(first, second) + 0.05) / (min(first, second) + 0.05)
 
     @staticmethod
-    def _event(stage: str, message: str, **metadata: Any) -> dict[str, Any]:
+    def _event(stage: ExecutiveEvent | str, message: str, **metadata: Any) -> dict[str, Any]:
+        stage = ExecutiveProtocol.event_name(stage)
         return {"at": utc_now(), "stage": stage, "type": stage, "message": message, **metadata}
 
 

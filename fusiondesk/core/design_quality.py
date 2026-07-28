@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from fusiondesk.core.executive_protocol import ExecutiveEvent, ExecutiveProtocol
+
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -79,7 +81,7 @@ class DesignQualityReview:
         executive_view: Mapping[str, Any] | None = None,
         judge_advisory: Mapping[str, Any] | None = None,
     ) -> dict[str, Any]:
-        events = [self._event("design.review.started", "Deterministic design review started.")]
+        events = [self._event(ExecutiveEvent.DESIGN_REVIEW_STARTED, "Deterministic design review started.")]
         design_text = self.design_path.read_text(encoding="utf-8")
         results: list[DesignRubricResult] = []
         component_failures = component_validation.get("failures") or []
@@ -176,7 +178,7 @@ class DesignQualityReview:
             judge["override_reason"] = "Deterministic design failures cannot be overridden by Judge."
         events.append(
             self._event(
-                "design.review.completed" if state == "PASSED" else "design.review.failed",
+                ExecutiveEvent.DESIGN_REVIEW_COMPLETED if state == "PASSED" else ExecutiveEvent.DESIGN_REVIEW_FAILED,
                 f"Design review completed with {state}.",
                 state=state,
                 failed_gates=failed_gates,
@@ -212,7 +214,8 @@ class DesignQualityReview:
         return references
 
     @staticmethod
-    def _event(stage: str, message: str, **metadata: Any) -> dict[str, Any]:
+    def _event(stage: ExecutiveEvent | str, message: str, **metadata: Any) -> dict[str, Any]:
+        stage = ExecutiveProtocol.event_name(stage)
         return {"at": utc_now(), "stage": stage, "type": stage, "message": message, **metadata}
 
 
