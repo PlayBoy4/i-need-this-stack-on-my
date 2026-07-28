@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from fusiondesk.core.executive_protocol import ExecutiveEvent, ExecutiveProtocol
+
 import base64
 import hashlib
 import ipaddress
@@ -448,11 +450,11 @@ class BrowserRuntime:
         evidence: dict[str, Any] = {"action_type": action_type.value, "events": events}
         try:
             if action_type is BrowserActionType.SESSION_CREATE:
-                events.append(self._event("browser.action.started", "Started SESSION_CREATE.", action_id=action.action_id))
+                events.append(self._event(ExecutiveEvent.BROWSER_ACTION_STARTED, "Started SESSION_CREATE.", action_id=action.action_id))
                 session = self.create_session(mission_id=mission_id, timeout=action.timeout_seconds, events=events)
                 evidence.update({"session": asdict(session), "process_alive": True})
                 self._mark_verified(action_type)
-                events.append(self._event("browser.action.completed", "Completed SESSION_CREATE.", action_id=action.action_id))
+                events.append(self._event(ExecutiveEvent.BROWSER_ACTION_COMPLETED, "Completed SESSION_CREATE.", action_id=action.action_id))
                 return self._result(action, BrowserActionState.COMPLETED, None, None, evidence)
 
             live = self._resolve_session(action.session_id, mission_id)
@@ -463,16 +465,16 @@ class BrowserRuntime:
             approval_reason = self._approval_reason(action, live.public)
             if approval_reason:
                 live.public.approval_state = "PENDING"
-                events.append(self._event("browser.approval.required", approval_reason, action_id=action.action_id))
+                events.append(self._event(ExecutiveEvent.BROWSER_APPROVAL_REQUIRED, approval_reason, action_id=action.action_id))
                 evidence.update({"approval_required": True, "approval_reason": approval_reason})
                 return self._result(action, BrowserActionState.WAITING_FOR_APPROVAL, before, before, evidence, approval_reason)
 
-            events.append(self._event("browser.action.started", f"Started {action_type.value}.", action_id=action.action_id))
+            events.append(self._event(ExecutiveEvent.BROWSER_ACTION_STARTED, f"Started {action_type.value}.", action_id=action.action_id))
             if action_type is BrowserActionType.NAVIGATE:
                 requested = str(action.value or action.target or "").strip()
                 allow_loopback = bool((action.target if isinstance(action.target, Mapping) else {}).get("allow_loopback"))
                 self._validate_url(requested, allow_loopback=allow_loopback)
-                events.append(self._event("browser.navigation.started", "Browser navigation started.", requested_url=requested))
+                events.append(self._event(ExecutiveEvent.BROWSER_NAVIGATION_STARTED, "Browser navigation started.", requested_url=requested))
                 navigation = live.cdp.command("Page.navigate", {"url": requested}, timeout=action.timeout_seconds)
                 if navigation.get("errorText"):
                     raise BrowserRuntimeError(f"Browser navigation failed: {navigation['errorText']}")
@@ -486,7 +488,7 @@ class BrowserRuntime:
                         raise
                     events.append(
                         self._event(
-                            "browser.navigation.ready_state_confirmed",
+                            ExecutiveEvent.BROWSER_NAVIGATION_READY_STATE_CONFIRMED,
                             "Load event was not observed, but rendered document readiness was confirmed.",
                             ready_state=ready_state,
                         )
@@ -494,15 +496,15 @@ class BrowserRuntime:
                 after = self.observe(live)
                 self._validate_url(after.url, allow_loopback=allow_loopback)
                 evidence.update({"requested_url": requested, "final_url": after.url, "load_success": True, "redirected": requested != after.url})
-                events.append(self._event("browser.navigation.completed", "Browser navigation completed.", final_url=after.url))
+                events.append(self._event(ExecutiveEvent.BROWSER_NAVIGATION_COMPLETED, "Browser navigation completed.", final_url=after.url))
             elif action_type in {BrowserActionType.INSPECT, BrowserActionType.EXTRACT_TEXT}:
                 after = before
                 evidence.update({"visible_text_length": len(after.visible_text), "interactable_count": len(after.interactable_elements)})
-                events.append(self._event("browser.inspection.completed", "Rendered page inspection completed."))
+                events.append(self._event(ExecutiveEvent.BROWSER_INSPECTION_COMPLETED, "Rendered page inspection completed."))
             elif action_type is BrowserActionType.CLICK:
                 target = self._resolve_target(before, action.target)
                 evidence["resolved_target"] = target
-                events.append(self._event("browser.target.resolved", "Unique click target resolved.", target=target))
+                events.append(self._event(ExecutiveEvent.BROWSER_TARGET_RESOLVED, "Unique click target resolved.", target=target))
                 selector = json.dumps(str(target["selector"]))
                 clicked = live.cdp.evaluate(
                     f"(() => {{ const e=document.querySelector({selector}); if(!e) return false; e.click(); return true; }})()"
@@ -519,7 +521,7 @@ class BrowserRuntime:
                 if str(target.get("type") or "").casefold() == "password":
                     raise UnsafeBrowserTarget("Password and secret entry are not implemented.")
                 evidence["resolved_target"] = target
-                events.append(self._event("browser.target.resolved", "Unique editable target resolved.", target=target))
+                events.append(self._event(ExecutiveEvent.BROWSER_TARGET_RESOLVED, "Unique editable target resolved.", target=target))
                 selector = json.dumps(str(target["selector"]))
                 value = str(action.value or "")
                 encoded = json.dumps(value)
@@ -549,7 +551,7 @@ class BrowserRuntime:
                 screenshot_path, digest, size = self._capture_screenshot(live, action.action_id)
                 after = BrowserObservation(**{**asdict(after), "screenshot_path": screenshot_path})
                 evidence.update({"screenshot_path": screenshot_path, "screenshot_sha256": digest, "screenshot_bytes": size, "associated_url": after.url, "observed_at": after.observed_at})
-                events.append(self._event("browser.screenshot.captured", "Browser screenshot captured.", path=screenshot_path, sha256=digest))
+                events.append(self._event(ExecutiveEvent.BROWSER_SCREENSHOT_CAPTURED, "Browser screenshot captured.", path=screenshot_path, sha256=digest))
             elif action_type is BrowserActionType.WAIT:
                 time.sleep(min(max(float(action.value or 0.1), 0.0), action.timeout_seconds))
                 after = self.observe(live)
@@ -558,7 +560,7 @@ class BrowserRuntime:
                 self.close_session(live.public.session_id, events=events)
                 evidence.update({"session_id": live.public.session_id, "closed": True})
                 self._mark_verified(action_type)
-                events.append(self._event("browser.action.completed", "Completed SESSION_CLOSE.", action_id=action.action_id))
+                events.append(self._event(ExecutiveEvent.BROWSER_ACTION_COMPLETED, "Completed SESSION_CLOSE.", action_id=action.action_id))
                 return self._result(action, BrowserActionState.COMPLETED, before, after, evidence)
             else:
                 raise BrowserRuntimeError(f"Unsupported browser action: {action_type.value}")
@@ -566,14 +568,14 @@ class BrowserRuntime:
             live.public.current_url = after.url if after else live.public.current_url
             live.public.title = after.title if after else live.public.title
             live.public.updated_at = utc_now()
-            events.append(self._event("browser.action.completed", f"Completed {action_type.value}.", action_id=action.action_id))
+            events.append(self._event(ExecutiveEvent.BROWSER_ACTION_COMPLETED, f"Completed {action_type.value}.", action_id=action.action_id))
             self._mark_verified(action_type)
             return self._result(action, BrowserActionState.COMPLETED, before, after, evidence)
         except (BrowserRuntimeError, socket.timeout, TimeoutError) as exc:
             if isinstance(exc, (socket.timeout, TimeoutError)):
                 exc = BrowserNavigationTimeout("Browser action timed out.")
             evidence["failure_code"] = getattr(exc, "code", "BROWSER_RUNTIME_ERROR")
-            events.append(self._event("browser.action.failed", str(exc), action_id=action.action_id))
+            events.append(self._event(ExecutiveEvent.BROWSER_ACTION_FAILED, str(exc), action_id=action.action_id))
             return self._result(action, BrowserActionState.FAILED, before, after, evidence, str(exc))
 
     def create_session(self, *, mission_id: str, timeout: float, events: list[dict[str, Any]]) -> BrowserSession:
@@ -663,7 +665,7 @@ class BrowserRuntime:
         cdp.command("Emulation.setDeviceMetricsOverride", {"width": 1280, "height": 900, "deviceScaleFactor": 1, "mobile": False})
         self.sessions[session_id] = _LiveSession(public, process, cdp, profile)
         self.mission_sessions[mission_id] = session_id
-        events.append(self._event("browser.session.created", "Browser session created.", session_id=session_id, browser_engine="chrome_cdp"))
+        events.append(self._event(ExecutiveEvent.BROWSER_SESSION_CREATED, "Browser session created.", session_id=session_id, browser_engine="chrome_cdp"))
         return public
 
     def observe(self, live: _LiveSession) -> BrowserObservation:
@@ -708,7 +710,7 @@ class BrowserRuntime:
         live.profile.cleanup()
         self.mission_sessions.pop(live.public.mission_id, None)
         if events is not None:
-            events.append(self._event("browser.session.closed", "Browser session closed.", session_id=session_id))
+            events.append(self._event(ExecutiveEvent.BROWSER_SESSION_CLOSED, "Browser session closed.", session_id=session_id))
 
     def close_all(self) -> None:
         for session_id in list(self.sessions):
@@ -815,7 +817,8 @@ class BrowserRuntime:
         return BrowserActionResult(action.action_id, state, before, after, dict(evidence), failure, utc_now())
 
     @staticmethod
-    def _event(event: str, message: str, **metadata: Any) -> dict[str, Any]:
+    def _event(event: ExecutiveEvent | str, message: str, **metadata: Any) -> dict[str, Any]:
+        event = ExecutiveProtocol.event_name(event)
         return {"at": utc_now(), "stage": event, "type": event, "event": event, "message": message, **metadata}
 
 

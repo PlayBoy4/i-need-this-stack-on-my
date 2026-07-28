@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from fusiondesk.core.executive_protocol import ExecutiveEvent
+
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from html.parser import HTMLParser
@@ -58,7 +60,7 @@ COMPONENT_CONTRACTS = (
         "Textarea and submit button are keyboard reachable; Enter behavior remains explicit.",
         ("colors", "spacing", "focus", "touch"),
         "Single column on mobile.",
-        ("command.received",),
+        (ExecutiveEvent.COMMAND_RECEIVED,),
         ("fake_listening", "fake_executing"),
         primary=True,
     ),
@@ -155,8 +157,8 @@ def validate_component_contracts(
         "events": [
             {
                 "at": utc_now(),
-                "stage": "design.component.validation.completed",
-                "type": "design.component.validation.completed",
+                "stage": ExecutiveEvent.DESIGN_COMPONENT_VALIDATION_COMPLETED.value,
+                "type": ExecutiveEvent.DESIGN_COMPONENT_VALIDATION_COMPLETED.value,
                 "message": "Component-contract validation completed.",
                 "state": "PASSED" if not failures else "FAILED",
             }

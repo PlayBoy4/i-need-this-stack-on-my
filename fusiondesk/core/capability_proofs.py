@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from fusiondesk.core.executive_protocol import ExecutiveEvent
+
 import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -96,8 +98,16 @@ class CapabilityProofProjection:
             events.append(
                 {
                     "at": utc_now(),
-                    "stage": "capability.proof.stale" if stale else "capability.proof.rehydrated",
-                    "type": "capability.proof.stale" if stale else "capability.proof.rehydrated",
+                    "stage": (
+                        ExecutiveEvent.CAPABILITY_PROOF_STALE.value
+                        if stale
+                        else ExecutiveEvent.CAPABILITY_PROOF_REHYDRATED.value
+                    ),
+                    "type": (
+                        ExecutiveEvent.CAPABILITY_PROOF_STALE.value
+                        if stale
+                        else ExecutiveEvent.CAPABILITY_PROOF_REHYDRATED.value
+                    ),
                     "message": "Durable provider proof requires current health."
                     if stale
                     else "Durable local capability proof rehydrated.",

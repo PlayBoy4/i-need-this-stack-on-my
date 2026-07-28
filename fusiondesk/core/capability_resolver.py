@@ -8,6 +8,8 @@ means availability.
 
 from __future__ import annotations
 
+from fusiondesk.core.executive_protocol import ExecutiveEvent, ExecutiveProtocol
+
 import json
 import re
 from datetime import datetime, timezone
@@ -159,7 +161,7 @@ class CapabilityResolver:
             raise ValueError("mission intent is required")
 
         generated_at = utc_now()
-        events = [self._event("capability.discovery.started", "Capability discovery started.", intent=mission_intent)]
+        events = [self._event(ExecutiveEvent.CAPABILITY_DISCOVERY_STARTED, "Capability discovery started.", intent=mission_intent)]
         registry = self._load_registry()
         access_report = self._access_report(reality_context)
         catalog = self._build_catalog(registry, access_report)
@@ -177,7 +179,7 @@ class CapabilityResolver:
                 matched_ids.add(contract["capability_id"])
                 events.append(
                     self._event(
-                        "capability.match.found",
+                        ExecutiveEvent.CAPABILITY_MATCH_FOUND,
                         f"Matched {contract['capability_id']} for {requirement['name']}.",
                         capability_id=contract["capability_id"],
                         requirement_id=requirement["requirement_id"],
@@ -208,7 +210,7 @@ class CapabilityResolver:
                 if fallback_used:
                     events.append(
                         self._event(
-                            "capability.fallback.selected",
+                            ExecutiveEvent.CAPABILITY_FALLBACK_SELECTED,
                             f"Selected {chosen['capability_id']} as fallback for {candidates[0]}.",
                             capability_id=chosen["capability_id"],
                             requested_capability=candidates[0],
@@ -217,7 +219,7 @@ class CapabilityResolver:
                     )
                 events.append(
                     self._event(
-                        "capability.selected",
+                        ExecutiveEvent.CAPABILITY_SELECTED,
                         f"Selected {chosen['capability_id']} for execution.",
                         capability_id=chosen["capability_id"],
                         requirement_id=requirement["requirement_id"],
@@ -239,7 +241,7 @@ class CapabilityResolver:
             unavailable.append(missing)
             events.append(
                 self._event(
-                    "capability.unavailable",
+                    ExecutiveEvent.CAPABILITY_UNAVAILABLE,
                     missing["reason"],
                     capability_id=candidates[0],
                     requirement_id=requirement["requirement_id"],
@@ -251,7 +253,7 @@ class CapabilityResolver:
         if execution_ready:
             events.append(
                 self._event(
-                    "capability.execution.ready",
+                    ExecutiveEvent.CAPABILITY_EXECUTION_READY,
                     f"{len(selected)} capability path(s) are ready for execution.",
                     capability_count=len(selected),
                 )
@@ -341,7 +343,7 @@ class CapabilityResolver:
                 )
                 resolution.setdefault("events", []).append(
                     self._event(
-                        "capability.match.found",
+                        ExecutiveEvent.CAPABILITY_MATCH_FOUND,
                         f"Matched {capability_id} for compiled runtime step {step.get('step_id')}.",
                         capability_id=capability_id,
                         requirement_id=runtime_path["requirement_id"],
@@ -350,7 +352,7 @@ class CapabilityResolver:
                 )
                 resolution.setdefault("events", []).append(
                     self._event(
-                        "capability.selected",
+                        ExecutiveEvent.CAPABILITY_SELECTED,
                         f"Selected {capability_id} for compiled runtime step {step.get('step_id')}.",
                         capability_id=capability_id,
                         requirement_id=runtime_path["requirement_id"],
@@ -853,7 +855,8 @@ class CapabilityResolver:
         }
 
     @staticmethod
-    def _event(event_type: str, message: str, **metadata: Any) -> dict[str, Any]:
+    def _event(event_type: ExecutiveEvent | str, message: str, **metadata: Any) -> dict[str, Any]:
+        event_type = ExecutiveProtocol.event_name(event_type)
         event = {"at": utc_now(), "stage": event_type, "type": event_type, "message": message}
         event.update({key: value for key, value in metadata.items() if value is not None})
         return event

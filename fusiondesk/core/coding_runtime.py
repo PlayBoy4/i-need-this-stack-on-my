@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from fusiondesk.core.executive_protocol import ExecutiveEvent, ExecutiveProtocol
+
 import difflib
 import hashlib
 import json
@@ -249,7 +251,7 @@ class CodingRuntime:
                 "pre_existing_dirty": pre_existing,
                 "evidence_directory": str(evidence_dir),
             },
-            [self._event("coding.workspace.created", workspace_id=workspace_id)],
+            [self._event(ExecutiveEvent.CODING_WORKSPACE_CREATED, workspace_id=workspace_id)],
         )
 
     def _inspect(self, inputs: dict[str, Any], *, mission_id: str) -> dict[str, Any]:
@@ -276,7 +278,7 @@ class CodingRuntime:
             "COMPLETED",
             {"workspace_id": state.workspace.workspace_id, "files": records},
             proof,
-            [self._event("coding.inspection.completed", workspace_id=state.workspace.workspace_id)],
+            [self._event(ExecutiveEvent.CODING_INSPECTION_COMPLETED, workspace_id=state.workspace.workspace_id)],
         )
 
     def _patch_propose(self, inputs: dict[str, Any], *, mission_id: str) -> dict[str, Any]:
@@ -334,9 +336,9 @@ class CodingRuntime:
         state.proposed_patches[patch.patch_id] = patch
         payload = {"request": asdict(request), "patch": asdict(patch), "changed_lines": changed_lines}
         self._persist(state, "patch-proposed", payload)
-        events = [self._event("coding.patch.proposed", patch_id=patch.patch_id, risk_level=risk)]
+        events = [self._event(ExecutiveEvent.CODING_PATCH_PROPOSED, patch_id=patch.patch_id, risk_level=risk)]
         if approval:
-            events.append(self._event("coding.approval.required", patch_id=patch.patch_id, risk_level=risk))
+            events.append(self._event(ExecutiveEvent.CODING_APPROVAL_REQUIRED, patch_id=patch.patch_id, risk_level=risk))
         return self._result(
             "COMPLETED",
             payload,
@@ -369,13 +371,13 @@ class CodingRuntime:
                 "WAITING_FOR_APPROVAL",
                 {"patch_id": patch_id, "risk_level": risk},
                 {"operation": "coding.patch.apply", "approval_required": True, "risk_level": risk},
-                [self._event("coding.approval.required", patch_id=patch_id, risk_level=risk)],
+                [self._event(ExecutiveEvent.CODING_APPROVAL_REQUIRED, patch_id=patch_id, risk_level=risk)],
                 failure_reason="Explicit approval is required before applying this patch.",
             )
         before_hashes: dict[str, str | None] = {}
         after_hashes: dict[str, str | None] = {}
         changed: list[str] = []
-        events = [self._event("coding.patch.started", patch_id=patch_id)]
+        events = [self._event(ExecutiveEvent.CODING_PATCH_STARTED, patch_id=patch_id)]
         try:
             for path, image in patch.files.items():
                 resolved = self._resolve_path(path, allowed_paths=state.workspace.allowed_paths, allow_missing=True)
@@ -417,11 +419,11 @@ class CodingRuntime:
             }
             self._persist(state, "patch-applied", evidence)
             result = PatchApplicationResult(patch_id, True, changed, before_hashes, after_hashes, [], evidence, None)
-            events.append(self._event("coding.patch.applied", patch_id=patch_id, files_changed=changed))
+            events.append(self._event(ExecutiveEvent.CODING_PATCH_APPLIED, patch_id=patch_id, files_changed=changed))
             return self._result("COMPLETED", asdict(result), evidence, events)
         except Exception as exc:
             result = PatchApplicationResult(patch_id, False, changed, before_hashes, after_hashes, [str(exc)], {}, str(exc))
-            events.append(self._event("coding.patch.failed", patch_id=patch_id, reason=str(exc)))
+            events.append(self._event(ExecutiveEvent.CODING_PATCH_FAILED, patch_id=patch_id, reason=str(exc)))
             return self._result("FAILED", asdict(result), {"operation": "coding.patch.apply", "patch_id": patch_id}, events, failure_reason=str(exc))
 
     def _diff_inspect(self, inputs: dict[str, Any], *, mission_id: str) -> dict[str, Any]:
@@ -442,7 +444,7 @@ class CodingRuntime:
             "COMPLETED" if not unexpected else "FAILED",
             proof,
             proof,
-            [self._event("coding.diff.verified", workspace_id=state.workspace.workspace_id, verified=not unexpected)],
+            [self._event(ExecutiveEvent.CODING_DIFF_VERIFIED, workspace_id=state.workspace.workspace_id, verified=not unexpected)],
             failure_reason=None if not unexpected else "Unexpected files changed inside the mission scope.",
         )
 
@@ -457,7 +459,7 @@ class CodingRuntime:
             target_scope=[self._normalize_relative(item) for item in inputs.get("target_scope") or state.workspace.allowed_paths],
         )
         args = self._validate_test_command(request, state)
-        events = [self._event("test.started", test_id=request.test_id, command=request.command)]
+        events = [self._event(ExecutiveEvent.TEST_STARTED, test_id=request.test_id, command=request.command)]
         started = time.perf_counter()
         timed_out = False
         process = self.popen_factory(
@@ -526,13 +528,13 @@ class CodingRuntime:
             "environment_keys": sorted(self._safe_environment()),
         }
         self._persist(state, f"test-{request.test_id}", {"request": asdict(request), "result": asdict(result), "proof": proof})
-        events.append(self._event("test.completed" if verified else "test.failed", test_id=request.test_id, exit_code=exit_code))
+        events.append(self._event(ExecutiveEvent.TEST_COMPLETED if verified else ExecutiveEvent.TEST_FAILED, test_id=request.test_id, exit_code=exit_code))
         return self._result("COMPLETED" if verified else "FAILED", asdict(result), proof, events, failure_reason=None if verified else "Test outcome did not match the expected exit code.")
 
     def _rollback(self, inputs: dict[str, Any], *, mission_id: str) -> dict[str, Any]:
         state = self._state(inputs, mission_id)
         rollback_id = str(inputs.get("rollback_id") or _identifier("rollback"))
-        events = [self._event("coding.rollback.started", rollback_id=rollback_id)]
+        events = [self._event(ExecutiveEvent.CODING_ROLLBACK_STARTED, rollback_id=rollback_id)]
         restored: list[str] = []
         restored_hashes: dict[str, str | None] = {}
         unresolved: list[str] = []
@@ -581,7 +583,7 @@ class CodingRuntime:
             "evidence_persisted": True,
         }
         self._persist(state, "rollback", {"result": asdict(result), "proof": proof})
-        events.append(self._event("coding.rollback.completed" if verified else "coding.rollback.failed", rollback_id=rollback_id))
+        events.append(self._event(ExecutiveEvent.CODING_ROLLBACK_COMPLETED if verified else ExecutiveEvent.CODING_ROLLBACK_FAILED, rollback_id=rollback_id))
         return self._result("COMPLETED" if verified else "FAILED", asdict(result), proof, events, failure_reason=failure)
 
     def _workspace_close(self, inputs: dict[str, Any], *, mission_id: str) -> dict[str, Any]:
@@ -592,7 +594,7 @@ class CodingRuntime:
             "COMPLETED",
             {"workspace_id": state.workspace.workspace_id, "state": "CLOSED"},
             {"operation": "coding.workspace.close", "workspace_id": state.workspace.workspace_id, "closed": True},
-            [self._event("coding.workspace.closed", workspace_id=state.workspace.workspace_id)],
+            [self._event(ExecutiveEvent.CODING_WORKSPACE_CLOSED, workspace_id=state.workspace.workspace_id)],
         )
 
     def recovery_classification(self, workspace_id: str) -> str:
@@ -837,7 +839,8 @@ class CodingRuntime:
         return hashlib.sha256(value).hexdigest()
 
     @staticmethod
-    def _event(event_type: str, **details: Any) -> dict[str, Any]:
+    def _event(event_type: ExecutiveEvent | str, **details: Any) -> dict[str, Any]:
+        event_type = ExecutiveProtocol.event_name(event_type)
         return {"event_type": event_type, "at": utc_now(), **details}
 
     @staticmethod
