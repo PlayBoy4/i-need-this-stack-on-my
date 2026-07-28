@@ -7,6 +7,8 @@ Seat Assignment → RuntimeDispatcher → Model/tool runtime → Judge.
 
 from __future__ import annotations
 
+from fusiondesk.core.executive_protocol import ExecutiveEvent, ExecutiveProtocol
+
 import json
 import re
 import time
@@ -16,6 +18,8 @@ from pathlib import Path
 from typing import Any
 
 from .capability_resolver import CapabilityResolver
+from .execution_plan import ExecutionPlan, plan_stage
+from .execution_planner import ExecutionPlanner
 from .flint_retrieval import FlintRetrieval
 from .execution import model_registry_entry, resolve_executable_model, validate_model_plan
 from .mission_lifecycle import MissionLifecycle, MissionState
@@ -68,6 +72,7 @@ class MissionRuntime:
         capability_resolver: CapabilityResolver | None = None,
         flint_retrieval: FlintRetrieval | None = None,
         mission_lifecycle: MissionLifecycle | None = None,
+        execution_planner: ExecutionPlanner | None = None,
         recover_on_startup: bool = True,
     ):
         self.memory_dir = Path(memory_dir)
@@ -84,6 +89,7 @@ class MissionRuntime:
         self.flint_retrieval = flint_retrieval or FlintRetrieval(self.memory_dir.parent)
         self.runtime_dispatcher.flint_retrieval = self.flint_retrieval
         self.mission_lifecycle = mission_lifecycle or MissionLifecycle(self.memory_dir)
+        self.execution_planner = execution_planner or ExecutionPlanner()
         self.recovered_missions = self.mission_lifecycle.recover_incomplete() if recover_on_startup else []
 
     @classmethod
@@ -133,14 +139,15 @@ class MissionRuntime:
             "connectors": [],
             "seat_plan": None,
             "execution": None,
+            "execution_plan": None,
             "final_answer": "",
             "verified_response": "",
             "reality_context": None,
             "reality_context_is_audit": False,
             "capability_resolution": None,
             "progress_events": [
-                self._event("command.received", "Executive command received."),
-                self._event("mission.created", "Mission accepted by FusionDesk."),
+                self._event(ExecutiveEvent.COMMAND_RECEIVED, "Executive command received."),
+                self._event(ExecutiveEvent.MISSION_CREATED, "Mission accepted by FusionDesk."),
             ],
             "results": [],
             "approvals_required": False,
@@ -165,12 +172,19 @@ class MissionRuntime:
         workflow = self.generate_workflow(goal, mission_type)
         tasks = [self._task(index, step["title"], step["seat"], goal) for index, step in enumerate(workflow, start=1)]
         mission["mission_type"] = mission_type
+        mission.setdefault("progress_events", []).append(
+            self._event(
+                ExecutiveEvent.MISSION_CLASSIFIED,
+                f"Mission classified as {mission_type}.",
+                mission_type=mission_type,
+            )
+        )
         mission["workflow"] = workflow
         mission["tasks"] = tasks
         if mission_type == "trading":
             mission["knowledge_sources"] = [str(path.relative_to(ROOT)) for path in DEFAULT_TRADING_KNOWLEDGE_PATHS if path.exists()]
         mission["status"] = "decomposed"
-        mission.setdefault("progress_events", []).append(self._event("workflow.generated", f"Generated {len(tasks)} mission tasks."))
+        mission.setdefault("progress_events", []).append(self._event(ExecutiveEvent.WORKFLOW_GENERATED, f"Generated {len(tasks)} mission tasks."))
         self.mission_lifecycle.persist(mission)
         return tasks
 
@@ -194,14 +208,26 @@ class MissionRuntime:
             return "trading"
         if self._matches(goal, ("lead", "client", "sales", "outreach", "daycare", "proposal", "crm")):
             return "business_development"
+        if re.search(r"\badd\s+(?:a\s+)?feature\b", goal):
+            return "development"
         if self._matches(goal, ("content", "social", "ad", "campaign", "video", "short", "podcast", "brand")):
             return "marketing_media"
-        if self._matches(goal, ("build", "create", "implement", "code", "fix", "dashboard", "app", "api", "website", "ui")):
+        if self._matches(goal, ("resume", "cover letter", "application tracker", "document import")):
+            return "document"
+        if self._matches(goal, ("repository", "repo", "codebase", "git")) and self._matches(
+            goal,
+            ("analyze", "analyse", "inspect", "summarize", "summarise", "read"),
+        ):
+            return "local_workflow"
+        if self._matches(goal, ("automation", "automate", "workflow", "bot", "scheduler", "pipeline", "agent")):
+            return "automation"
+        if re.search(
+            r"\b(?:build|create|implement|code|fix|dashboard|app|api|website|ui)\b",
+            goal,
+        ):
             return "development"
         if self._matches(goal, ("research", "find", "source", "competitor", "market", "web", "news", "audit")):
             return "research"
-        if self._matches(goal, ("automation", "automate", "workflow", "bot", "scheduler", "pipeline", "agent")):
-            return "automation"
         return "general"
 
     def generate_workflow(self, user_goal: str, mission_type: str) -> list[dict[str, Any]]:
@@ -217,8 +243,9 @@ class MissionRuntime:
             goal, ("research", "find", "source", "competitor", "market", "web", "news", "audit")
         ):
             steps.append(self._workflow_step("Research required context and sources", "researcher"))
-        if mission_type in {"development", "business_development", "marketing_media"} or self._matches(
-            goal, ("build", "create", "implement", "code", "fix", "dashboard", "app", "api", "website", "ui")
+        if mission_type in {"development", "business_development", "marketing_media"} or re.search(
+            r"\b(?:build|create|implement|code|fix|dashboard|app|api|website|ui)\b",
+            goal,
         ):
             steps.append(self._workflow_step("Build or update the requested artifact", "builder"))
         if mission_type == "trading":
@@ -257,8 +284,17 @@ class MissionRuntime:
     def execute_mission(self, mission: dict[str, Any], seat_plan: dict[str, Any]) -> dict[str, Any]:
         workflow_steps = mission.get("runtime_steps") or self._build_runtime_steps(mission, seat_plan)
         mission["runtime_steps"] = workflow_steps
+        execution_plan = ExecutionPlan.from_dict(mission.get("execution_plan") or {})
+        if not execution_plan.stages:
+            execution_plan = self.execution_planner.plan(mission, workflow_steps)
+            mission["execution_plan"] = execution_plan.to_dict()
+            for step in workflow_steps:
+                stage = plan_stage(execution_plan, str(step.get("step_id") or ""))
+                if stage is not None:
+                    step["execution_stage_id"] = stage.stage_id
+                    step["execution_stage"] = stage.name
         mission.setdefault("progress_events", []).append(
-            self._event("workflow.generated", f"Generated {len(workflow_steps)} runtime steps.")
+            self._event(ExecutiveEvent.WORKFLOW_GENERATED, f"Generated {len(workflow_steps)} runtime steps.")
         )
         if not self.runtime_dispatcher:
             return {
@@ -279,6 +315,7 @@ class MissionRuntime:
         for saved_step in workflow_steps:
             if not self._step_is_verified_complete(saved_step):
                 continue
+            completed_steps.append(saved_step)
             if saved_step.get("step_type") == "model_call":
                 draft_execution = self._execution_from_runtime_step(saved_step)
             elif saved_step.get("step_type") == "judge":
@@ -305,7 +342,7 @@ class MissionRuntime:
                 if self._step_is_verified_complete(step):
                     mission.setdefault("progress_events", []).append(
                         self._event(
-                            "step.resumed.skip",
+                            ExecutiveEvent.STEP_RESUMED_SKIP,
                             f"Skipped already verified step {step.get('step_id')}.",
                             step_id=step.get("step_id"),
                         )
@@ -318,10 +355,37 @@ class MissionRuntime:
                         next_action=f"execute step {step.get('step_id')}",
                         reason="Mission execution resumed from durable checkpoint.",
                     )
+                next_validation = self.execution_planner.validate_next(
+                    execution_plan,
+                    completed_steps,
+                    step,
+                )
+                if not next_validation.ok:
+                    mission["execution_plan_validation"] = next_validation.to_dict()
+                    mission.setdefault("progress_events", []).append(
+                        self._event(
+                            ExecutiveEvent.EXECUTION_PLAN_FAILED,
+                            "Runtime step did not match the next persisted ExecutionPlan stage.",
+                            step_id=step.get("step_id"),
+                            failures=next_validation.to_dict().get("failures"),
+                        )
+                    )
+                    raise RuntimeError("Execution pipeline violated planned strategy.")
                 self.mission_lifecycle.checkpoint_before_step(mission, index)
-                mission.setdefault("progress_events", []).append(self._event("step.started", f"Started {step['step_id']}.", step_id=step["step_id"]))
                 mission.setdefault("progress_events", []).append(
-                    self._event("runtime.called", f"Calling {step['runtime']} for {step['step_id']}.", step_id=step["step_id"])
+                    self._event(
+                        ExecutiveEvent.EXECUTION_STAGE_STARTED,
+                        f"Execution stage {step.get('execution_stage')} started.",
+                        step_id=step.get("step_id"),
+                        execution_stage_id=step.get("execution_stage_id"),
+                        execution_stage=step.get("execution_stage"),
+                        capability_id=step.get("capability_id"),
+                        runtime=step.get("runtime"),
+                    )
+                )
+                mission.setdefault("progress_events", []).append(self._event(ExecutiveEvent.STEP_STARTED, f"Started {step['step_id']}.", step_id=step["step_id"]))
+                mission.setdefault("progress_events", []).append(
+                    self._event(ExecutiveEvent.RUNTIME_CALLED, f"Calling {step['runtime']} for {step['step_id']}.", step_id=step["step_id"])
                 )
                 if step["step_type"] == "judge":
                     worker_model = self._actual_model(draft_execution or self._draft_from_steps(mission))
@@ -333,8 +397,8 @@ class MissionRuntime:
                     )
                     step["inputs"]["memory_context"] = {"recap": judge_context}
                     step["inputs"]["judge_evidence"] = judge_evidence
-                    mission.setdefault("progress_events", []).append(self._event("judge.running", "Judge verification is running.", step_id=step["step_id"]))
-                    mission.setdefault("progress_events", []).append(self._event("judge.started", "Judge arbitration started.", step_id=step["step_id"]))
+                    mission.setdefault("progress_events", []).append(self._event(ExecutiveEvent.JUDGE_RUNNING, "Judge verification is running.", step_id=step["step_id"]))
+                    mission.setdefault("progress_events", []).append(self._event(ExecutiveEvent.JUDGE_STARTED, "Judge arbitration started.", step_id=step["step_id"]))
                     primary_step = self.runtime_dispatcher.dispatch(step, mission=mission, seat_plan=judge_plan)
                     self._record_verification_events(mission, primary_step)
                     workflow_steps[index] = primary_step
@@ -365,7 +429,7 @@ class MissionRuntime:
                         judge_execution = self._execution_from_runtime_step(fallback_result)
                         workflow_steps[index] = fallback_result
                         self.mission_lifecycle.checkpoint_after_step(mission, index, fallback_result)
-                    mission.setdefault("progress_events", []).append(self._event("judge.completed", "Judge arbitration completed.", step_id=workflow_steps[index]["step_id"]))
+                    mission.setdefault("progress_events", []).append(self._event(ExecutiveEvent.JUDGE_COMPLETED, "Judge arbitration completed.", step_id=workflow_steps[index]["step_id"]))
                 else:
                     if step["step_type"] == "model_call":
                         previous_content = self._latest_file_content(workflow_steps[:index])
@@ -415,6 +479,14 @@ class MissionRuntime:
                             "output": redact_secrets(source_step.get("output")),
                             "proof": redact_secrets(source_step.get("proof")),
                         }
+                    if step["step_type"] == "coding_operation" and step["inputs"].get(
+                        "implementation_contract_from_step"
+                    ):
+                        self._materialize_development_coding_inputs(
+                            mission,
+                            step,
+                            workflow_steps[:index],
+                        )
                     if step["step_type"] == "coding_operation" and step["inputs"].get("patch_id_from_step"):
                         source_step_id = str(step["inputs"].pop("patch_id_from_step"))
                         source_step = next((item for item in workflow_steps[:index] if item.get("step_id") == source_step_id), None)
@@ -423,6 +495,12 @@ class MissionRuntime:
                         if not patch_id:
                             raise RuntimeError(f"coding.patch.apply failed: no proposed patch returned by {source_step_id}")
                         step["inputs"]["patch_id"] = patch_id
+                    if (
+                        step["step_type"] == "coding_operation"
+                        and step["inputs"].get("operation") == "coding.patch.apply"
+                        and step.get("approval_granted") is True
+                    ):
+                        step["inputs"]["approved"] = True
                     dispatched = self.runtime_dispatcher.dispatch(step, mission=mission, seat_plan=seat_plan)
                     self._record_verification_events(mission, dispatched)
                     self._record_research_events(mission, dispatched)
@@ -436,12 +514,12 @@ class MissionRuntime:
                         draft_execution = self._execution_from_runtime_step(dispatched)
                     if step["step_type"] == "file_create" and dispatched.get("status") == "completed":
                         mission.setdefault("progress_events", []).append(
-                            self._event("artifact.created", f"Created artifact for {step['step_id']}.", step_id=step["step_id"])
+                            self._event(ExecutiveEvent.ARTIFACT_CREATED, f"Created artifact for {step['step_id']}.", step_id=step["step_id"])
                         )
                 if workflow_steps[index].get("status") == "waiting_for_approval":
                     mission.setdefault("progress_events", []).append(
                         self._event(
-                            "approval.required",
+                            ExecutiveEvent.APPROVAL_REQUIRED,
                             workflow_steps[index].get("error") or "Human approval is required.",
                             step_id=workflow_steps[index].get("step_id"),
                             approval_type=(workflow_steps[index].get("proof") or {}).get("approval_type"),
@@ -462,6 +540,15 @@ class MissionRuntime:
                         },
                     }
                 if workflow_steps[index].get("status") != "completed":
+                    mission.setdefault("progress_events", []).append(
+                        self._event(
+                            ExecutiveEvent.EXECUTION_PLAN_FAILED,
+                            "ExecutionPlan stopped because a planned stage failed.",
+                            step_id=workflow_steps[index].get("step_id"),
+                            execution_stage_id=workflow_steps[index].get("execution_stage_id"),
+                            execution_stage=workflow_steps[index].get("execution_stage"),
+                        )
+                    )
                     self._run_coding_failure_cleanup(
                         mission,
                         workflow_steps,
@@ -484,7 +571,7 @@ class MissionRuntime:
                             reason=workflow_steps[index].get("error") or "Runtime step failed.",
                         )
                     mission.setdefault("progress_events", []).append(
-                        self._event("mission.failed", f"Runtime step failed: {workflow_steps[index].get('error')}", step_id=workflow_steps[index].get("step_id"))
+                        self._event(ExecutiveEvent.MISSION_FAILED, f"Runtime step failed: {workflow_steps[index].get('error')}", step_id=workflow_steps[index].get("step_id"))
                     )
                     return {
                         "ok": False,
@@ -501,11 +588,44 @@ class MissionRuntime:
                         },
                     }
                 mission.setdefault("progress_events", []).append(
-                    self._event("step.completed", f"Completed {workflow_steps[index]['step_id']}.", step_id=workflow_steps[index]["step_id"])
+                    self._event(ExecutiveEvent.STEP_COMPLETED, f"Completed {workflow_steps[index]['step_id']}.", step_id=workflow_steps[index]["step_id"])
+                )
+                mission.setdefault("progress_events", []).append(
+                    self._event(
+                        ExecutiveEvent.EXECUTION_STAGE_COMPLETED,
+                        f"Execution stage {workflow_steps[index].get('execution_stage')} completed.",
+                        step_id=workflow_steps[index].get("step_id"),
+                        execution_stage_id=workflow_steps[index].get("execution_stage_id"),
+                        execution_stage=workflow_steps[index].get("execution_stage"),
+                        capability_id=workflow_steps[index].get("capability_id"),
+                        runtime=workflow_steps[index].get("runtime"),
+                    )
                 )
 
             if judge_execution is None:
                 raise RuntimeError("Mission completed without judge arbitration.")
+            plan_validation = self.execution_planner.validate(
+                execution_plan,
+                workflow_steps,
+                require_complete=True,
+            )
+            mission["execution_plan_validation"] = plan_validation.to_dict()
+            if not plan_validation.ok:
+                mission.setdefault("progress_events", []).append(
+                    self._event(
+                        ExecutiveEvent.EXECUTION_PLAN_FAILED,
+                        "Executed stages did not satisfy the persisted ExecutionPlan.",
+                        failures=plan_validation.to_dict().get("failures"),
+                    )
+                )
+                raise RuntimeError("Execution pipeline violated planned strategy.")
+            mission.setdefault("progress_events", []).append(
+                self._event(
+                    ExecutiveEvent.EXECUTION_PLAN_COMPLETED,
+                    "Every persisted ExecutionPlan stage completed in order.",
+                    completed_stage_ids=plan_validation.to_dict().get("completed_stage_ids"),
+                )
+            )
             self.mission_lifecycle.transition(
                 mission,
                 MissionState.VERIFYING,
@@ -583,7 +703,7 @@ class MissionRuntime:
                 },
             }
         except Exception as exc:
-            mission.setdefault("progress_events", []).append(self._event("mission.failed", f"Mission execution failed: {exc}"))
+            mission.setdefault("progress_events", []).append(self._event(ExecutiveEvent.MISSION_FAILED, f"Mission execution failed: {exc}"))
             mission.setdefault("failures", []).append(
                 {"type": "mission_execution_exception", "reason": str(exc), "at": utc_now()}
             )
@@ -626,7 +746,7 @@ class MissionRuntime:
             return
         cleanup_operations = {"coding.rollback", "coding.inspect", "coding.workspace.close"}
         mission.setdefault("progress_events", []).append(
-            self._event("coding.cleanup.started", "Coding failure cleanup started.")
+            self._event(ExecutiveEvent.CODING_CLEANUP_STARTED, "Coding failure cleanup started.")
         )
         rollback_seen = False
         for cleanup_index in range(failed_index + 1, len(workflow_steps)):
@@ -647,7 +767,7 @@ class MissionRuntime:
                 rollback_seen = True
         mission.setdefault("progress_events", []).append(
             self._event(
-                "coding.cleanup.completed",
+                ExecutiveEvent.CODING_CLEANUP_COMPLETED,
                 "Coding failure cleanup completed through the canonical dispatcher.",
                 rollback_seen=rollback_seen,
             )
@@ -723,7 +843,7 @@ class MissionRuntime:
             mission.setdefault("progress_events", []).extend(
                 dict(event)
                 for event in executive_context.get("events") or []
-                if event.get("stage") in {"command.interpreted", "command.routed"}
+                if event.get("stage") in {ExecutiveEvent.COMMAND_INTERPRETED, ExecutiveEvent.COMMAND_ROUTED}
                 or str(event.get("stage") or "").startswith("planner.")
             )
         if not mission.get("mission_requirements"):
@@ -737,21 +857,21 @@ class MissionRuntime:
             ).to_dict()
         mission.setdefault("progress_events", []).append(
             self._event(
-                "mission.requirements.created",
+                ExecutiveEvent.MISSION_REQUIREMENTS_CREATED,
                 "Canonical mission requirements persisted before planning.",
                 required_capabilities=mission["mission_requirements"].get("required_capabilities"),
             )
         )
         if mission["mission_requirements"].get("provenance_required"):
             mission.setdefault("progress_events", []).append(
-                self._event("research.provenance.required", "Retrieved public-source provenance is mandatory.")
+                self._event(ExecutiveEvent.RESEARCH_PROVENANCE_REQUIRED, "Retrieved public-source provenance is mandatory.")
             )
         if reality_context:
             mission["reality_context"] = reality_context
             mission["reality_context_is_audit"] = is_reality_context_command(user_goal)
             mission.setdefault("progress_events", []).append(
                 self._event(
-                    "reality_context.collected",
+                    ExecutiveEvent.REALITY_CONTEXT_COLLECTED,
                     "Reality Context collected for engineering audit.",
                     collector=reality_context.get("collector"),
                     collector_failures=reality_context.get("collector_failures", []),
@@ -762,7 +882,7 @@ class MissionRuntime:
                 for event in ((reality_context.get("capability_access") or {}).get("proof_events") or [])
             )
         mission.setdefault("progress_events", []).append(
-            self._event("memory.retrieval.started", "Searching trusted Flint memory before planning.")
+            self._event(ExecutiveEvent.MEMORY_RETRIEVAL_STARTED, "Searching trusted Flint memory before planning.")
         )
         retrieved_memory = self.flint_retrieval.context_for(mission["user_goal"], limit=5)
         mission["retrieved_memory"] = retrieved_memory
@@ -775,7 +895,7 @@ class MissionRuntime:
             next_action="resolve required capabilities and assign seats",
         )
         mission.setdefault("progress_events", []).append(
-            self._event("capability.resolving", "Resolving mission intent against registered capabilities.")
+            self._event(ExecutiveEvent.CAPABILITY_RESOLVING, "Resolving mission intent against registered capabilities.")
         )
         capability_resolution = self.capability_resolver.resolve(
             mission["user_goal"],
@@ -813,13 +933,13 @@ class MissionRuntime:
         }
         mission.setdefault("progress_events", []).extend(capability_resolution.get("events") or [])
         mission["assigned_seats"] = self.assign_tasks(tasks)
-        mission.setdefault("progress_events", []).append(self._event("seat.assigned", "Assigned mission tasks to seats."))
+        mission.setdefault("progress_events", []).append(self._event(ExecutiveEvent.SEAT_ASSIGNED, "Assigned mission tasks to seats."))
         seat_plan = self.assign_mission_seats(mission)
         mission["seat_plan"] = seat_plan
         mission["connectors"] = seat_plan.get("connectors", [])
         self._apply_seat_plan_to_tasks(tasks, seat_plan)
         mission.setdefault("progress_events", []).append(
-            self._event("seat.assigned", f"Selected skill {seat_plan.get('selected_skill', 'unknown')}.")
+            self._event(ExecutiveEvent.SEAT_ASSIGNED, f"Selected skill {seat_plan.get('selected_skill', 'unknown')}.")
         )
         capability_resolution["selected_skill"] = seat_plan.get("selected_skill")
         capability_resolution["connectors"] = list(seat_plan.get("connectors") or [])
@@ -842,12 +962,45 @@ class MissionRuntime:
             reality_context=mission.get("reality_context"),
         )
         mission.setdefault("progress_events", []).extend((capability_resolution.get("events") or [])[resolution_event_count:])
+        mission.setdefault("progress_events", []).append(
+            self._event(
+                ExecutiveEvent.EXECUTION_PLAN_STARTED,
+                "Execution planning started from classified mission and resolved capabilities.",
+                mission_type=mission.get("mission_type"),
+            )
+        )
+        execution_plan = self.execution_planner.plan(mission, runtime_steps)
+        mission["execution_plan"] = execution_plan.to_dict()
+        for step in runtime_steps:
+            stage = plan_stage(execution_plan, str(step.get("step_id") or ""))
+            if stage is None:
+                continue
+            step["execution_stage_id"] = stage.stage_id
+            step["execution_stage"] = stage.name
+        plan_validation = self.execution_planner.validate(execution_plan, ())
+        mission["execution_plan_validation"] = plan_validation.to_dict()
+        mission.setdefault("progress_events", []).append(
+            self._event(
+                ExecutiveEvent.EXECUTION_PLAN_CREATED,
+                f"Created {execution_plan.strategy} ExecutionPlan with {len(execution_plan.stages)} stage(s).",
+                mission_type=execution_plan.mission_type,
+                strategy=execution_plan.strategy,
+                stage_names=mission["execution_plan"].get("stage_names"),
+                validation=plan_validation.to_dict(),
+            )
+        )
         mission["runtime_steps"] = runtime_steps
+        if not plan_validation.ok:
+            return self._fail_execution_plan_before_execution(
+                mission,
+                plan_validation.to_dict(),
+                started,
+            )
         compilation_validation = validate_compilation(mission["mission_requirements"], runtime_steps)
         mission["compilation_validation"] = compilation_validation
         mission.setdefault("progress_events", []).append(
             self._event(
-                "mission.compilation.validated" if compilation_validation["ok"] else "mission.compilation.failed",
+                ExecutiveEvent.MISSION_COMPILATION_VALIDATED if compilation_validation["ok"] else ExecutiveEvent.MISSION_COMPILATION_FAILED,
                 "Compiled runtime steps satisfy mission requirements."
                 if compilation_validation["ok"]
                 else "Compiled runtime steps omit mandatory mission capabilities.",
@@ -856,7 +1009,7 @@ class MissionRuntime:
         )
         mission.setdefault("progress_events", []).append(
             self._event(
-                "mission.requirements.validated" if compilation_validation["ok"] else "mission.requirements.failed",
+                ExecutiveEvent.MISSION_REQUIREMENTS_VALIDATED if compilation_validation["ok"] else ExecutiveEvent.MISSION_REQUIREMENTS_FAILED,
                 "Mission requirements are executable."
                 if compilation_validation["ok"]
                 else "Mission requirements failed deterministic compilation validation.",
@@ -882,7 +1035,7 @@ class MissionRuntime:
         mission["model_preflight"] = model_preflight
         mission.setdefault("progress_events", []).append(
             self._event(
-                "model.preflight.passed" if model_preflight["ok"] else "model.preflight.failed",
+                ExecutiveEvent.MODEL_PREFLIGHT_PASSED if model_preflight["ok"] else ExecutiveEvent.MODEL_PREFLIGHT_FAILED,
                 "Assigned runtime models are eligible."
                 if model_preflight["ok"]
                 else "Execution blocked before the first runtime step because an assigned model is unavailable.",
@@ -896,7 +1049,7 @@ class MissionRuntime:
             MissionState.EXECUTING,
             next_action="execute first unresolved runtime step",
         )
-        mission.setdefault("progress_events", []).append(self._event("execution.started", "RuntimeDispatcher execution started."))
+        mission.setdefault("progress_events", []).append(self._event(ExecutiveEvent.EXECUTION_STARTED, "RuntimeDispatcher execution started."))
         mission_execution = self.execute_mission(mission, seat_plan)
         if (mission_execution.get("execution") or {}).get("waiting_for_approval"):
             return self._persist_waiting_mission(mission, mission_execution, started)
@@ -1093,6 +1246,66 @@ class MissionRuntime:
         self.save_mission_memory(mission)
         return mission
 
+    def _fail_execution_plan_before_execution(
+        self,
+        mission: dict[str, Any],
+        validation: dict[str, Any],
+        started: float,
+    ) -> dict[str, Any]:
+        mission["execution"] = {
+            "connector": "execution_planner",
+            "model": None,
+            "attempts": [],
+            "error": "EXECUTION_PIPELINE_VIOLATION",
+            "runtime_steps": mission.get("runtime_steps") or [],
+            "executed_capabilities": [],
+        }
+        mission["verification"] = {
+            "state": VerificationState.FAILED.value,
+            "failure_reasons": list(validation.get("failures") or []),
+            "confidence": 1.0,
+            "verified_at": utc_now(),
+        }
+        mission["verification_status"] = {
+            "state": VerificationState.FAILED.value,
+            "verified_at": mission["verification"]["verified_at"],
+            "confidence": 1.0,
+        }
+        mission["final_answer"] = "Execution pipeline violated planned strategy."
+        mission["verified_response"] = ""
+        mission.setdefault("failures", []).extend(
+            {
+                "type": item.get("code"),
+                "reason": item.get("message"),
+                "at": utc_now(),
+                "details": dict(item),
+            }
+            for item in validation.get("failures") or []
+        )
+        mission.setdefault("progress_events", []).append(
+            self._event(
+                ExecutiveEvent.EXECUTION_PLAN_FAILED,
+                "ExecutionPlan failed deterministic strategy validation before dispatch.",
+                failures=validation.get("failures"),
+            )
+        )
+        self.mission_lifecycle.transition(
+            mission,
+            MissionState.FAILED,
+            next_action="repair mission classification or execution planning",
+            reason="Execution pipeline violated planned strategy.",
+        )
+        mission["elapsed_ms"] = round((time.perf_counter() - started) * 1000, 2)
+        mission["proof"] = {
+            "execution_plan": mission.get("execution_plan"),
+            "execution_plan_validation": validation,
+            "executed_capabilities": [],
+            "model_invoked": False,
+            "judge_invoked": False,
+        }
+        self.save_mission_memory(mission)
+        return mission
+
     def _finalize_mission_execution(
         self,
         mission: dict[str, Any],
@@ -1116,7 +1329,7 @@ class MissionRuntime:
         )
         mission.setdefault("progress_events", []).append(
             self._event(
-                "execution.completed" if mission_execution.get("ok") else "execution.failed",
+                ExecutiveEvent.EXECUTION_COMPLETED if mission_execution.get("ok") else ExecutiveEvent.EXECUTION_FAILED,
                 "Execution engine returned a mission result." if mission_execution.get("ok") else "Execution needs review.",
             )
         )
@@ -1143,12 +1356,12 @@ class MissionRuntime:
             if mission["verified_response"]:
                 mission["verified_response"] = mission["final_answer"]
         saved_path = self.save_mission_memory(mission)
-        mission.setdefault("progress_events", []).append(self._event("memory.saved", "Mission memory saved.", path=saved_path))
+        mission.setdefault("progress_events", []).append(self._event(ExecutiveEvent.MEMORY_SAVED, "Mission memory saved.", path=saved_path))
         recalled = self.recall_mission_memory(mission["id"])
         mission["memory_recall"] = recalled
         mission.setdefault("progress_events", []).append(
             self._event(
-                "memory.recalled" if recalled.get("found") else "memory.recall_failed",
+                ExecutiveEvent.MEMORY_RECALLED if recalled.get("found") else ExecutiveEvent.MEMORY_RECALL_FAILED,
                 "Mission memory recalled." if recalled.get("found") else "Mission memory recall failed.",
                 path=recalled.get("path"),
             )
@@ -1160,7 +1373,7 @@ class MissionRuntime:
         mission["requirements_validation"] = requirements_validation
         mission.setdefault("progress_events", []).append(
             self._event(
-                "mission.requirements.validated" if requirements_validation["ok"] else "mission.requirements.failed",
+                ExecutiveEvent.MISSION_REQUIREMENTS_VALIDATED if requirements_validation["ok"] else ExecutiveEvent.MISSION_REQUIREMENTS_FAILED,
                 "Executed evidence satisfies mission requirements."
                 if requirements_validation["ok"]
                 else "Executed evidence does not satisfy mandatory mission requirements.",
@@ -1169,7 +1382,7 @@ class MissionRuntime:
         )
         if any(item.get("code") == "REQUIRED_PROVENANCE_MISSING" for item in requirements_validation.get("failures") or []):
             mission.setdefault("progress_events", []).append(
-                self._event("research.provenance.missing", "Required retrieved-source provenance is missing.")
+                self._event(ExecutiveEvent.RESEARCH_PROVENANCE_MISSING, "Required retrieved-source provenance is missing.")
             )
         mission["verification"] = self._aggregate_verifications(
             [runtime_verification, *flint_verifications, requirements_validation]
@@ -1227,7 +1440,7 @@ class MissionRuntime:
             mission["final_answer"] = self._final_proof_report(mission)
         mission.setdefault("progress_events", []).append(
             self._event(
-                "response.ready" if is_complete else "response.requires_review",
+                ExecutiveEvent.RESPONSE_READY if is_complete else ExecutiveEvent.RESPONSE_REQUIRES_REVIEW,
                 "Verified UI response is ready." if is_complete else "Response is blocked pending verified evidence or review.",
             )
         )
@@ -1243,7 +1456,7 @@ class MissionRuntime:
                 }
                 mission.setdefault("progress_events", []).append(
                     self._event(
-                        "memory.indexed",
+                        ExecutiveEvent.MEMORY_INDEXED,
                         "Verified mission result indexed for trusted Flint retrieval.",
                         record_id=indexed["record"]["record_id"],
                     )
@@ -1254,7 +1467,7 @@ class MissionRuntime:
                     {"type": "semantic_memory_index_failed", "reason": str(exc), "at": utc_now()}
                 )
                 mission.setdefault("progress_events", []).append(
-                    self._event("memory.index.failed", f"Verified memory indexing failed: {exc}")
+                    self._event(ExecutiveEvent.MEMORY_INDEX_FAILED, f"Verified memory indexing failed: {exc}")
                 )
         self.save_mission_memory(mission)
         return mission
@@ -1304,7 +1517,7 @@ class MissionRuntime:
             raise ValueError(f"Mission cannot resume from state {state.value}.")
         mission.setdefault("progress_events", []).append(
             self._event(
-                "mission.resumed",
+                ExecutiveEvent.MISSION_RESUMED,
                 f"Mission resumed at {(mission.get('resume_point') or {}).get('step_id') or 'verification'}.",
             )
         )
@@ -1576,16 +1789,19 @@ class MissionRuntime:
                 self._judge_runtime_step("step-04", mission),
             ]
 
-        public_research = bool(required_capabilities & {"research.search", "research.fetch_url"}) or self._matches(
-            lowered,
-            (
-                "search web",
-                "research trends",
-                "current news",
-                "current public information",
-                "public information",
-                "online sources",
-            ),
+        public_research = mission.get("mission_type") != "development" and (
+            bool(required_capabilities & {"research.search", "research.fetch_url"})
+            or self._matches(
+                lowered,
+                (
+                    "search web",
+                    "research trends",
+                    "current news",
+                    "current public information",
+                    "public information",
+                    "online sources",
+                ),
+            )
         )
         explicit_public_url = re.search(r"https://[^\s)]*", goal, flags=re.IGNORECASE)
 
@@ -1951,6 +2167,60 @@ class MissionRuntime:
             steps.append(self._judge_runtime_step("step-02", mission))
             return steps
 
+        if mission.get("mission_type") == "development":
+            return [
+                self._runtime_step(
+                    "step-01",
+                    "repository_scan",
+                    "researcher",
+                    "repository_analysis",
+                    {"path": "."},
+                ),
+                self._runtime_step(
+                    "step-02",
+                    "model_call",
+                    "planner",
+                    "openrouter",
+                    {
+                        "prompt": (
+                            f"Create a bounded implementation contract for this request: {goal}\n"
+                            "Use only the verified repository evidence. Return exactly one JSON object with this shape: "
+                            '{"objective":"...",'
+                            '"files":{"repository/relative/path":"complete proposed file content"},'
+                            '"expected_behavior":"...",'
+                            '"test":{"command":".venv/bin/python3 -m pytest tests/path.py -q",'
+                            '"target_scope":["tests/path.py"],"expected_exit_code":0}}. '
+                            "Target files and complete replacement contents must be explicit. "
+                            "Do not use Markdown fences. Do not invent a patch when the request or repository evidence "
+                            "does not determine an implementation; return an empty files object so execution fails closed."
+                        ),
+                        "include_verified_runtime_context": True,
+                    },
+                ),
+                self._coding_runtime_step(
+                    "step-03",
+                    "coding.workspace.create",
+                    {"implementation_contract_from_step": "step-02"},
+                ),
+                self._coding_runtime_step(
+                    "step-04",
+                    "coding.patch.propose",
+                    {"implementation_contract_from_step": "step-02"},
+                ),
+                self._coding_runtime_step(
+                    "step-05",
+                    "coding.patch.apply",
+                    {"patch_id_from_step": "step-04"},
+                ),
+                self._coding_runtime_step(
+                    "step-06",
+                    "test.run",
+                    {"implementation_contract_from_step": "step-02"},
+                    timeout=300,
+                ),
+                self._judge_runtime_step("step-07", mission),
+            ]
+
         steps.append(
             self._runtime_step(
                 "step-01",
@@ -2078,6 +2348,150 @@ class MissionRuntime:
             return json.dumps(output, sort_keys=True) if output is not None else ""
         return ""
 
+    def _materialize_development_coding_inputs(
+        self,
+        mission: dict[str, Any],
+        step: dict[str, Any],
+        previous_steps: list[dict[str, Any]],
+    ) -> None:
+        inputs = step["inputs"]
+        source_step_id = str(inputs.pop("implementation_contract_from_step"))
+        source_step = next(
+            (item for item in previous_steps if item.get("step_id") == source_step_id),
+            None,
+        )
+        if not source_step or source_step.get("status") != "completed":
+            raise RuntimeError(
+                f"development contract failed: planner step {source_step_id} did not complete."
+            )
+        contract = self._validated_implementation_contract(source_step.get("output"))
+        files = contract["files"]
+        test = contract["test"]
+        operation = str(inputs.get("operation") or "")
+        if operation == "coding.workspace.create":
+            inputs["allowed_paths"] = list(
+                dict.fromkeys([*files, *test["target_scope"]])
+            )
+            mission["implementation_contract"] = {
+                "source_step_id": source_step_id,
+                "objective": contract["objective"],
+                "target_files": list(files),
+                "test_command": test["command"],
+                "validated": True,
+            }
+        elif operation == "coding.patch.propose":
+            inputs.update(
+                {
+                    "objective": contract["objective"],
+                    "files": files,
+                    "expected_behavior": contract["expected_behavior"],
+                    "validation_commands": [test["command"]],
+                }
+            )
+        elif operation == "test.run":
+            inputs.update(test)
+        else:
+            raise RuntimeError(
+                f"development contract failed: unsupported materialization target {operation!r}."
+            )
+
+    def _validated_implementation_contract(self, planner_output: Any) -> dict[str, Any]:
+        if isinstance(planner_output, str):
+            try:
+                contract = json.loads(planner_output)
+            except json.JSONDecodeError as exc:
+                raise RuntimeError(
+                    "development contract failed: planner output must be one valid JSON object."
+                ) from exc
+        elif isinstance(planner_output, dict):
+            contract = dict(planner_output)
+        else:
+            raise RuntimeError(
+                "development contract failed: planner output must be a JSON object."
+            )
+        if not isinstance(contract, dict):
+            raise RuntimeError(
+                "development contract failed: planner output must be a JSON object."
+            )
+
+        objective = str(contract.get("objective") or "").strip()
+        expected_behavior = str(contract.get("expected_behavior") or "").strip()
+        raw_files = contract.get("files")
+        if not objective or not expected_behavior or not isinstance(raw_files, dict) or not raw_files:
+            raise RuntimeError(
+                "development contract failed closed: objective, expected behavior, and explicit target files are required."
+            )
+
+        root = Path(getattr(self.runtime_dispatcher, "root", ROOT)).resolve()
+        files: dict[str, str] = {}
+        for raw_path, raw_content in raw_files.items():
+            path = self._validated_development_path(raw_path, root)
+            if not isinstance(raw_content, str) or not raw_content:
+                raise RuntimeError(
+                    f"development contract failed closed: complete proposed content is required for {path}."
+                )
+            files[path] = raw_content
+
+        raw_test = contract.get("test")
+        if not isinstance(raw_test, dict):
+            raise RuntimeError(
+                "development contract failed closed: an explicit test contract is required."
+            )
+        command = str(raw_test.get("command") or "").strip()
+        raw_scope = raw_test.get("target_scope")
+        expected_exit_code = raw_test.get("expected_exit_code")
+        if (
+            not command
+            or not isinstance(raw_scope, list)
+            or not raw_scope
+            or isinstance(expected_exit_code, bool)
+            or not isinstance(expected_exit_code, int)
+        ):
+            raise RuntimeError(
+                "development contract failed closed: test command, target scope, and expected exit code are required."
+            )
+        target_scope = [
+            self._validated_development_path(path, root) for path in raw_scope
+        ]
+        return {
+            "objective": objective,
+            "files": files,
+            "expected_behavior": expected_behavior,
+            "test": {
+                "command": command,
+                "target_scope": target_scope,
+                "expected_exit_code": expected_exit_code,
+            },
+        }
+
+    @staticmethod
+    def _validated_development_path(value: Any, root: Path) -> str:
+        raw = str(value or "").strip().replace("\\", "/")
+        path = Path(raw)
+        if not raw or path.is_absolute() or ".." in path.parts:
+            raise RuntimeError(
+                f"development contract failed closed: target path is not repository-relative: {raw!r}."
+            )
+        normalized = path.as_posix()
+        lowered = normalized.casefold()
+        if (
+            normalized == "."
+            or lowered == ".env"
+            or lowered.startswith(".git/")
+            or lowered == ".git"
+            or lowered == "phone/claude-screen-to-phone"
+            or lowered.startswith("phone/claude-screen-to-phone/")
+        ):
+            raise RuntimeError(
+                f"development contract failed closed: target path is outside the approved coding scope: {normalized}."
+            )
+        resolved = (root / normalized).resolve(strict=False)
+        if resolved == root or root not in resolved.parents:
+            raise RuntimeError(
+                f"development contract failed closed: target path escapes the approved workspace: {normalized}."
+            )
+        return normalized
+
     def _latest_file_content(self, steps: list[dict[str, Any]]) -> str:
         for step in reversed(steps):
             if step.get("step_type") != "file_read" or step.get("status") != "completed":
@@ -2089,7 +2503,7 @@ class MissionRuntime:
 
     @staticmethod
     def _verified_runtime_context(steps: list[dict[str, Any]]) -> str:
-        evidence = []
+        evidence: list[dict[str, Any]] = []
         for step in steps:
             if step.get("status") != "completed":
                 continue
@@ -2098,16 +2512,83 @@ class MissionRuntime:
                 continue
             if step.get("step_type") in {"model_call", "judge"}:
                 continue
+            capability_id = step.get("capability_id")
+            output = redact_secrets(step.get("output"))
+            proof = redact_secrets(step.get("proof"))
+            if capability_id == "repository.analyze" and isinstance(output, dict):
+                output = {
+                    key: output.get(key)
+                    for key in (
+                        "scan_root",
+                        "files_discovered",
+                        "files_read",
+                        "chunks",
+                        "truncated",
+                        "manifest_sha256",
+                        "limits",
+                    )
+                }
+                if isinstance(proof, dict):
+                    proof = {
+                        key: proof.get(key)
+                        for key in (
+                            "runtime",
+                            "files_read",
+                            "chunk_count",
+                            "content_bytes",
+                            "manifest_sha256",
+                            "source_content_included",
+                            "chunk_hashes_recorded",
+                            "line_ranges_recorded",
+                            "sensitive_paths_excluded",
+                            "truncated",
+                        )
+                    }
+            elif capability_id == "repository.inspect":
+                if isinstance(output, dict):
+                    output = {
+                        "stdout": str(output.get("stdout") or "")[:4_000],
+                        "stderr": str(output.get("stderr") or "")[:1_000],
+                        "exit_code": output.get("exit_code"),
+                    }
+                if isinstance(proof, dict):
+                    proof = {
+                        key: proof.get(key)
+                        for key in ("runtime", "command", "exit_code", "elapsed_ms")
+                    }
             evidence.append(
                 {
                     "step_id": step.get("step_id"),
                     "step_type": step.get("step_type"),
-                    "capability_id": step.get("capability_id"),
-                    "output": redact_secrets(step.get("output")),
-                    "proof": redact_secrets(step.get("proof")),
+                    "capability_id": capability_id,
+                    "output": output,
+                    "proof": proof,
                 }
             )
-        return json.dumps(evidence, sort_keys=True)[:24_000] if evidence else ""
+        if not evidence:
+            return ""
+        budget = 24_000
+        rendered = json.dumps(evidence, sort_keys=True)
+        repository_rows = [
+            row
+            for row in evidence
+            if row.get("capability_id") == "repository.analyze"
+            and isinstance((row.get("output") or {}).get("chunks"), list)
+        ]
+        for row in repository_rows:
+            chunks = row["output"]["chunks"]
+            original_count = len(chunks)
+            while chunks and len(rendered) > budget:
+                chunks.pop()
+                rendered = json.dumps(evidence, sort_keys=True)
+            row["output"]["context_chunks_included"] = len(chunks)
+            row["output"]["context_chunks_omitted"] = original_count - len(chunks)
+            rendered = json.dumps(evidence, sort_keys=True)
+        if len(rendered) > budget:
+            raise RuntimeError(
+                "Verified runtime evidence exceeds its context budget after safe repository chunk reduction."
+            )
+        return rendered
 
     @staticmethod
     def _latest_research_context(steps: list[dict[str, Any]]) -> str:
@@ -2376,7 +2857,7 @@ class MissionRuntime:
             )
             mission.setdefault("progress_events", []).append(
                 self._event(
-                    "research.memory.indexed",
+                    ExecutiveEvent.RESEARCH_MEMORY_INDEXED,
                     "Verified public research indexed in Flint with original source evidence.",
                     record_id=stored["record"]["record_id"],
                 )
@@ -2480,7 +2961,7 @@ class MissionRuntime:
 
     def _record_verification_events(self, mission: dict[str, Any], step: dict[str, Any]) -> None:
         for event in step.get("verification_events") or []:
-            event_name = str(event.get("event") or "verification.failed")
+            event_name = str(event.get("event") or ExecutiveEvent.VERIFICATION_FAILED)
             mission.setdefault("progress_events", []).append(
                 {
                     "at": event.get("at") or utc_now(),
@@ -3223,6 +3704,8 @@ class MissionRuntime:
             rows.append(
                 {
                     "step_id": step.get("step_id"),
+                    "execution_stage_id": step.get("execution_stage_id"),
+                    "execution_stage": step.get("execution_stage"),
                     "capability": step.get("capability_id"),
                     "status": step.get("status"),
                     "verification_state": verification.get("state"),
@@ -3242,11 +3725,24 @@ class MissionRuntime:
         payload = {
             "mission_id": mission.get("id"),
             "objective": mission.get("user_goal"),
+            "mission_classification": mission.get("mission_type"),
+            "execution_plan": mission.get("execution_plan"),
+            "execution_plan_validation": self.execution_planner.validate(
+                mission.get("execution_plan") or {},
+                [
+                    step
+                    for step in mission.get("runtime_steps") or []
+                    if step.get("step_type") != "judge"
+                ],
+            ).to_dict(),
             "verification_summary": rows,
             "failures": failures,
             "artifact_references": sorted(set(artifact_references)),
             "draft": draft_text[:2_000],
-            "instruction": "Judge only supplied verified evidence. Preserve failures and model truth.",
+            "instruction": (
+                "Judge only supplied verified evidence. Preserve failures and model truth. "
+                "Reject any stage outside the persisted ExecutionPlan or any stage-order mismatch."
+            ),
         }
         rendered = json.dumps(redact_secrets(payload), sort_keys=True, separators=(",", ":"))
         original_bytes = len(rendered.encode("utf-8")) + omitted_source_bytes
@@ -3344,7 +3840,8 @@ class MissionRuntime:
             reasons.append(f"{attempt.get('model') or 'unknown'}: {reason}")
         return "; ".join(reasons) or "An earlier model attempt failed."
 
-    def _event(self, stage: str, message: str, **metadata: Any) -> dict[str, Any]:
+    def _event(self, stage: ExecutiveEvent | str, message: str, **metadata: Any) -> dict[str, Any]:
+        stage = ExecutiveProtocol.event_name(stage)
         event = {"at": utc_now(), "stage": stage, "type": stage, "message": message}
         event.update({key: value for key, value in metadata.items() if value is not None})
         return event

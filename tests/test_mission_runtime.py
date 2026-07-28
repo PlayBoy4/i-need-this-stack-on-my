@@ -1,8 +1,10 @@
 import json
 from pathlib import Path
 
+import pytest
+
 from dashboard.server import mission_response
-from fusiondesk.core import MissionRuntime, RuntimeDispatcher
+from fusiondesk.core import ExecutiveRouter, MissionRuntime, RuntimeDispatcher
 from fusiondesk.core.model_router import ModelRouter
 
 
@@ -459,6 +461,268 @@ def test_job_application_document_workflow_compiles_verified_artifacts(tmp_path)
     assert [step["step_type"] for step in steps].count("file_read") == 4
     assert steps[-2]["step_type"] == "judge"
     assert steps[-1]["step_type"] == "memory_save"
+
+
+def test_development_mission_ignores_inherited_public_research_route(tmp_path):
+    engine = runtime(tmp_path)
+    mission = engine.create_mission("Implement feature X")
+    mission["mission_requirements"] = {
+        "required_capabilities": ["research.search", "model.generate", "judge.verify"]
+    }
+    engine.decompose_mission(mission)
+
+    steps = engine._build_runtime_steps(mission, {})
+    for step in steps:
+        step["capability_id"] = engine.capability_resolver.capability_for_step(step)
+    plan = engine.execution_planner.plan(mission, steps)
+
+    assert plan.to_dict()["stage_names"] == [
+        "repository.discovery",
+        "planner",
+        "coding",
+        "testing",
+        "judge",
+    ]
+    assert mission["mission_type"] == "development"
+    assert "research.search" not in [step.get("capability_id") for step in steps]
+    assert steps[0]["step_type"] == "repository_scan"
+    assert steps[2]["inputs"]["operation"] == "coding.workspace.create"
+
+
+@pytest.mark.parametrize(
+    "goal",
+    ["Implement feature X", "Build feature X", "Fix bug X", "Add feature X"],
+)
+def test_development_wording_compiles_complete_coding_strategy(tmp_path, goal):
+    engine = runtime(tmp_path)
+    mission = engine.create_mission(goal)
+    engine.decompose_mission(mission)
+
+    steps = engine._build_runtime_steps(mission, {})
+    capabilities = [
+        engine.capability_resolver.capability_for_step(step) for step in steps
+    ]
+
+    assert mission["mission_type"] == "development"
+    assert capabilities == [
+        "repository.analyze",
+        "model.generate",
+        "coding.workspace.create",
+        "coding.patch.propose",
+        "coding.patch.apply",
+        "test.run",
+        "judge.verify",
+    ]
+
+
+@pytest.mark.parametrize(
+    "goal",
+    ["Implement feature X", "Build feature X", "Fix bug X", "Add feature X"],
+)
+def test_development_wording_retains_required_coding_capabilities(goal):
+    requirements = ExecutiveRouter().interpret(goal).mission_requirements
+
+    assert requirements["required_capabilities"] == [
+        "repository.analyze",
+        "model.generate",
+        "coding.workspace.create",
+        "coding.patch.propose",
+        "coding.patch.apply",
+        "test.run",
+        "judge.verify",
+        "memory.retrieve",
+        "memory.save",
+    ]
+    assert requirements["required_evidence_types"] == [
+        "verification_contract_acceptance",
+        "flint_persistence",
+        "repository_source_evidence",
+        "coding_patch_evidence",
+        "test_execution_evidence",
+    ]
+
+
+def test_research_mission_uses_public_research_without_repository_discovery(tmp_path):
+    engine = runtime(tmp_path)
+    mission = engine.create_mission("Research Rust async runtimes")
+    mission["mission_requirements"] = {
+        "required_capabilities": ["research.search", "model.generate", "judge.verify"]
+    }
+    engine.decompose_mission(mission)
+
+    steps = engine._build_runtime_steps(mission, {})
+    for step in steps:
+        step["capability_id"] = engine.capability_resolver.capability_for_step(step)
+    plan = engine.execution_planner.plan(mission, steps)
+
+    assert plan.to_dict()["stage_names"] == ["research.search", "analysis", "judge"]
+    assert mission["mission_type"] == "research"
+    assert steps[0]["step_type"] == "research_search"
+    assert "repository.analyze" not in [step.get("capability_id") for step in steps]
+    assert not any(step["step_type"] == "coding_operation" for step in steps)
+
+
+def _development_contract(files, *, test_scope):
+    return {
+        "objective": "Apply the explicit bounded change.",
+        "files": files,
+        "expected_behavior": "The declared test command exits successfully.",
+        "test": {
+            "command": f".venv/bin/python3 -m pytest {test_scope[0]} -q",
+            "target_scope": test_scope,
+            "expected_exit_code": 0,
+        },
+    }
+
+
+def _completed_planner_step(contract):
+    return {
+        "step_id": "step-02",
+        "step_type": "model_call",
+        "status": "completed",
+        "output": json.dumps(contract),
+        "verification": {"state": "VERIFIED"},
+    }
+
+
+def _bound_coding_step(engine, step_id, operation, inputs):
+    step = engine._coding_runtime_step(step_id, operation, inputs)
+    step["capability_id"] = engine.capability_resolver.capability_for_step(step)
+    return step
+
+
+def test_development_contract_without_explicit_files_fails_before_patch_proposal(tmp_path):
+    engine = runtime_with_dispatcher(tmp_path)
+    mission = {"id": "missing-files", "implementation_contract": None}
+    planner = _completed_planner_step(
+        _development_contract({}, test_scope=["tests/test_feature.py"])
+    )
+    proposal = _bound_coding_step(
+        engine,
+        "step-04",
+        "coding.patch.propose",
+        {"implementation_contract_from_step": "step-02"},
+    )
+
+    with pytest.raises(RuntimeError, match="failed closed"):
+        engine._materialize_development_coding_inputs(
+            mission,
+            proposal,
+            [planner],
+        )
+
+    assert "files" not in proposal["inputs"]
+    assert proposal["status"] == "pending"
+
+
+def test_valid_development_contract_reaches_patch_proposal_and_apply(tmp_path):
+    (tmp_path / "source.py").write_text("value = 1\n")
+    tests_dir = tmp_path / "tests"
+    tests_dir.mkdir()
+    (tests_dir / "test_source.py").write_text(
+        "from source import value\n\n\ndef test_value():\n    assert value == 2\n"
+    )
+    engine = runtime_with_dispatcher(tmp_path)
+    mission = {"id": "valid-development"}
+    planner = _completed_planner_step(
+        _development_contract(
+            {"source.py": "value = 2\n"},
+            test_scope=["tests/test_source.py"],
+        )
+    )
+    workspace = _bound_coding_step(
+        engine,
+        "step-03",
+        "coding.workspace.create",
+        {"implementation_contract_from_step": "step-02"},
+    )
+    proposal = _bound_coding_step(
+        engine,
+        "step-04",
+        "coding.patch.propose",
+        {"implementation_contract_from_step": "step-02"},
+    )
+    apply_step = _bound_coding_step(
+        engine,
+        "step-05",
+        "coding.patch.apply",
+        {"patch_id_from_step": "step-04"},
+    )
+
+    engine._materialize_development_coding_inputs(mission, workspace, [planner])
+    workspace_result = engine.runtime_dispatcher.dispatch(
+        workspace, mission=mission, seat_plan={}
+    )
+    engine._materialize_development_coding_inputs(
+        mission, proposal, [planner, workspace_result]
+    )
+    proposal_result = engine.runtime_dispatcher.dispatch(
+        proposal, mission=mission, seat_plan={}
+    )
+    apply_step["inputs"]["patch_id"] = proposal_result["output"]["patch"]["patch_id"]
+    apply_step["inputs"].pop("patch_id_from_step")
+    apply_result = engine.runtime_dispatcher.dispatch(
+        apply_step, mission=mission, seat_plan={}
+    )
+
+    assert workspace_result["status"] == "completed"
+    assert proposal_result["status"] == "completed"
+    assert apply_result["status"] == "completed"
+    assert apply_result["verification"]["state"] == "VERIFIED"
+    assert (tmp_path / "source.py").read_text() == "value = 2\n"
+
+
+def test_approval_required_development_pauses_before_patch_apply(tmp_path):
+    (tmp_path / "pyproject.toml").write_text("[project]\nname = \"before\"\n")
+    tests_dir = tmp_path / "tests"
+    tests_dir.mkdir()
+    (tests_dir / "test_project.py").write_text("def test_project():\n    assert True\n")
+    engine = runtime_with_dispatcher(tmp_path)
+    mission = {"id": "approval-development"}
+    planner = _completed_planner_step(
+        _development_contract(
+            {"pyproject.toml": "[project]\nname = \"after\"\n"},
+            test_scope=["tests/test_project.py"],
+        )
+    )
+    workspace = _bound_coding_step(
+        engine,
+        "step-03",
+        "coding.workspace.create",
+        {"implementation_contract_from_step": "step-02"},
+    )
+    proposal = _bound_coding_step(
+        engine,
+        "step-04",
+        "coding.patch.propose",
+        {"implementation_contract_from_step": "step-02"},
+    )
+    apply_step = _bound_coding_step(
+        engine,
+        "step-05",
+        "coding.patch.apply",
+        {},
+    )
+
+    engine._materialize_development_coding_inputs(mission, workspace, [planner])
+    workspace_result = engine.runtime_dispatcher.dispatch(
+        workspace, mission=mission, seat_plan={}
+    )
+    engine._materialize_development_coding_inputs(
+        mission, proposal, [planner, workspace_result]
+    )
+    proposal_result = engine.runtime_dispatcher.dispatch(
+        proposal, mission=mission, seat_plan={}
+    )
+    apply_step["inputs"]["patch_id"] = proposal_result["output"]["patch"]["patch_id"]
+    apply_result = engine.runtime_dispatcher.dispatch(
+        apply_step, mission=mission, seat_plan={}
+    )
+
+    assert proposal_result["proof"]["approval_required"] is True
+    assert apply_result["status"] == "waiting_for_approval"
+    assert apply_result["proof"]["approval_required"] is True
+    assert (tmp_path / "pyproject.toml").read_text() == '[project]\nname = "before"\n'
 
 
 def test_mission_api_rejects_missing_goal(tmp_path):

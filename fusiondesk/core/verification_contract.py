@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from fusiondesk.core.executive_protocol import ExecutiveEvent, ExecutiveProtocol
+
 import hashlib
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
@@ -154,13 +156,13 @@ class VerificationContract:
     def verify(self, request: VerificationRequest) -> VerificationResult:
         started_at = _utc_now()
         events: list[dict[str, Any]] = [
-            self._event("verification.started", request, started_at),
+            self._event(ExecutiveEvent.VERIFICATION_STARTED, request, started_at),
         ]
         evidence_data = self._evidence_data(request.evidence)
         if evidence_data:
             events.append(
                 self._event(
-                    "verification.evidence.collected",
+                    ExecutiveEvent.VERIFICATION_EVIDENCE_COLLECTED,
                     request,
                     _utc_now(),
                     evidence_count=len(request.evidence),
@@ -206,11 +208,11 @@ class VerificationContract:
 
         verified_at = _utc_now()
         event_name = {
-            VerificationState.VERIFIED: "verification.passed",
-            VerificationState.REQUIRES_HUMAN_REVIEW: "verification.requires_review",
-            VerificationState.PARTIALLY_VERIFIED: "verification.requires_review",
-            VerificationState.FAILED: "verification.failed",
-            VerificationState.UNVERIFIABLE: "verification.failed",
+            VerificationState.VERIFIED: ExecutiveEvent.VERIFICATION_PASSED,
+            VerificationState.REQUIRES_HUMAN_REVIEW: ExecutiveEvent.VERIFICATION_REQUIRES_REVIEW,
+            VerificationState.PARTIALLY_VERIFIED: ExecutiveEvent.VERIFICATION_REQUIRES_REVIEW,
+            VerificationState.FAILED: ExecutiveEvent.VERIFICATION_FAILED,
+            VerificationState.UNVERIFIABLE: ExecutiveEvent.VERIFICATION_FAILED,
         }[state]
         events.append(self._event(event_name, request, verified_at, state=state.value))
         return VerificationResult(
@@ -983,11 +985,12 @@ class VerificationContract:
 
     @staticmethod
     def _event(
-        name: str,
+        name: ExecutiveEvent | str,
         request: VerificationRequest,
         at: str,
         **details: Any,
     ) -> dict[str, Any]:
+        name = ExecutiveProtocol.event_name(name)
         return {
             "event": name,
             "at": at,

@@ -157,6 +157,14 @@ def test_executive_repository_analysis_reaches_judge_and_durable_memory(tmp_path
     assert repository_step["verification"]["state"] == "VERIFIED"
     assert any("inspect_repository" in chunk["content"] for chunk in chunks)
     assert "inspect_repository" in engine.calls[0]["task"]
+    worker_evidence = json.loads(
+        mission["execution"]["runtime_steps"][3]["inputs"]["memory_context"]["verified_runtime_evidence"]
+    )
+    repository_context = next(
+        item for item in worker_evidence if item["capability_id"] == "repository.analyze"
+    )
+    assert repository_context["output"]["context_chunks_omitted"] == 0
+    assert repository_context["output"]["context_chunks_included"] == len(chunks)
     judge_context = json.dumps(engine.calls[1]["memory_context"], sort_keys=True)
     assert "repository_evidence" in judge_context
     assert "inspect_repository" in judge_context
@@ -164,11 +172,30 @@ def test_executive_repository_analysis_reaches_judge_and_durable_memory(tmp_path
     assert "SECRET_TOKEN" not in judge_context
     event_stages = {event["stage"] for event in mission["progress_events"]}
     assert {
+        "mission.classified",
+        "execution.plan.started",
+        "execution.plan.created",
+        "execution.stage.started",
+        "execution.stage.completed",
+        "execution.plan.completed",
         "repository.scan.started",
         "repository.source.read",
         "repository.evidence.created",
         "repository.scan.completed",
     }.issubset(event_stages)
+    assert mission["execution_plan"]["strategy"] == "Local Workflow"
+    assert mission["execution_plan"]["stage_names"][:2] == [
+        "repository.discovery",
+        "planner",
+    ]
+    assert "research.search" not in mission["execution_plan"]["stage_names"]
+    assert mission["execution_plan_validation"]["ok"] is True
+    planned_stage_ids = {
+        stage["stage_id"] for stage in mission["execution_plan"]["stages"]
+    }
+    assert {
+        step["execution_stage_id"] for step in mission["execution"]["runtime_steps"]
+    } == planned_stage_ids
     persisted = runtime.mission_lifecycle.load(mission["id"])
     assert persisted is not None
     persisted_step = next(

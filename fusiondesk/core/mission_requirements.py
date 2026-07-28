@@ -136,9 +136,19 @@ class MissionRequirements:
             evidence.append("browser_runtime_evidence")
             substitutions.append("model description without BrowserRuntime evidence")
         coding_declared = [item for item in declared if item.startswith("coding.") or item == "test.run"]
-        coding_requested = any(term in text for term in ("coding runtime", "apply patch", "implement code", "run tests", "coding proof"))
+        coding_requested = intent_type == "build" or bool(
+            re.search(r"\b(?:implement|build|fix|develop|code)\b", text)
+            or re.search(r"\badd\s+(?:a\s+)?feature\b", text)
+        )
         if coding_declared and coding_requested:
-            capabilities.extend(item for item in coding_declared if item not in capabilities)
+            if intent_type == "build":
+                capabilities = list(declared)
+                evidence.append("repository_source_evidence")
+                substitutions.append(
+                    "implementation plan without verified repository source-code chunks"
+                )
+            else:
+                capabilities.extend(item for item in coding_declared if item not in capabilities)
             evidence.extend(("coding_patch_evidence", "test_execution_evidence"))
             substitutions.append("model-generated patch description without CodingRuntime patch and test evidence")
 

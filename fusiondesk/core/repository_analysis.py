@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from fusiondesk.core.executive_protocol import ExecutiveEvent, ExecutiveProtocol
+
 import hashlib
 import os
 from dataclasses import dataclass
@@ -98,7 +100,7 @@ class RepositoryAnalyzer:
         started_at = utc_now()
         events = [
             self._event(
-                "repository.scan.started",
+                ExecutiveEvent.REPOSITORY_SCAN_STARTED,
                 "Repository source scan started.",
                 scan_root=str(scan_root),
                 limits=self._limits_dict(),
@@ -147,7 +149,7 @@ class RepositoryAnalyzer:
             total_bytes += len(raw)
             events.append(
                 self._event(
-                    "repository.source.read",
+                    ExecutiveEvent.REPOSITORY_SOURCE_READ,
                     "Repository source file read and chunked.",
                     path=relative,
                     bytes=len(raw),
@@ -164,7 +166,7 @@ class RepositoryAnalyzer:
         events.extend(
             [
                 self._event(
-                    "repository.evidence.created",
+                    ExecutiveEvent.REPOSITORY_EVIDENCE_CREATED,
                     "Verified repository source evidence created.",
                     file_count=len(files),
                     chunk_count=len(chunks),
@@ -172,7 +174,7 @@ class RepositoryAnalyzer:
                     content_bytes=sum(len(item["content"].encode("utf-8")) for item in chunks),
                 ),
                 self._event(
-                    "repository.scan.completed",
+                    ExecutiveEvent.REPOSITORY_SCAN_COMPLETED,
                     "Repository source scan completed.",
                     discovered_count=len(discovered),
                     file_count=len(files),
@@ -300,5 +302,6 @@ class RepositoryAnalyzer:
         return path.suffix.casefold().lstrip(".") or path.name.casefold()
 
     @staticmethod
-    def _event(stage: str, message: str, **details: Any) -> dict[str, Any]:
+    def _event(stage: ExecutiveEvent | str, message: str, **details: Any) -> dict[str, Any]:
+        stage = ExecutiveProtocol.event_name(stage)
         return {"at": utc_now(), "stage": stage, "type": stage, "message": message, **details}
