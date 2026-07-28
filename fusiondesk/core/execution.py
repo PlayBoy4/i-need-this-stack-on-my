@@ -556,6 +556,37 @@ class OpenRouterConnector:
     url: str = OPENROUTER_URL
     health_probe: bool = False
     last_actual_model: str | None = None
+    api_key_environment: str = "OPENROUTER_API_KEY"
+    require_api_key: bool = True
+    resolve_registered_model: bool = True
+    provider_label: str = "OpenRouter"
+    include_openrouter_headers: bool = True
+
+    def _resolved_api_key(self) -> str:
+        api_key = (self.api_key or os.environ.get(self.api_key_environment) or "").strip()
+        if api_key.casefold().startswith("bearer "):
+            api_key = api_key.split(" ", 1)[1].strip()
+        if self.require_api_key and not api_key:
+            raise RuntimeError(f"{self.api_key_environment} is not configured")
+        return api_key
+
+    def _headers(self, api_key: str) -> dict[str, str]:
+        headers = {"Content-Type": "application/json"}
+        if api_key:
+            headers["Authorization"] = f"Bearer {api_key}"
+        if self.include_openrouter_headers:
+            headers.update(
+                {
+                    "HTTP-Referer": "http://127.0.0.1:4899",
+                    "X-Title": "FusionDesk AI",
+                }
+            )
+        return headers
+
+    def _provider_model(self, model: str, *, prevalidated_model: bool) -> str:
+        if prevalidated_model or not self.resolve_registered_model:
+            return model
+        return resolve_openrouter_model(model, health_probe=self.health_probe)
 
     def generate(
         self,
@@ -566,13 +597,8 @@ class OpenRouterConnector:
         max_output_tokens: int | None = None,
         prevalidated_model: bool = False,
     ) -> str:
-        api_key = (self.api_key or os.environ.get("OPENROUTER_API_KEY") or "").strip()
-        if api_key.casefold().startswith("bearer "):
-            api_key = api_key.split(" ", 1)[1].strip()
-        if not api_key:
-            raise RuntimeError("OPENROUTER_API_KEY is not configured")
-
-        provider_model = model if prevalidated_model else resolve_openrouter_model(model, health_probe=self.health_probe)
+        api_key = self._resolved_api_key()
+        provider_model = self._provider_model(model, prevalidated_model=prevalidated_model)
         payload = {
             "model": provider_model,
             "messages": messages,
@@ -582,12 +608,7 @@ class OpenRouterConnector:
         req = urllib.request.Request(
             self.url,
             data=json.dumps(payload).encode("utf-8"),
-            headers={
-                "Authorization": f"Bearer {api_key}",
-                "Content-Type": "application/json",
-                "HTTP-Referer": "http://127.0.0.1:4899",
-                "X-Title": "FusionDesk AI",
-            },
+            headers=self._headers(api_key),
             method="POST",
         )
         try:
@@ -595,22 +616,22 @@ class OpenRouterConnector:
                 data = json.loads(res.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="replace")
-            raise ModelInvocationError(f"OpenRouter HTTP {exc.code}: {detail}", code=exc.code) from exc
+            raise ModelInvocationError(f"{self.provider_label} HTTP {exc.code}: {detail}", code=exc.code) from exc
         except (TimeoutError, socket.timeout) as exc:
-            raise ModelInvocationError(f"OpenRouter timed out: {exc}", code="timeout") from exc
+            raise ModelInvocationError(f"{self.provider_label} timed out: {exc}", code="timeout") from exc
         except urllib.error.URLError as exc:
-            raise ModelInvocationError(f"OpenRouter unavailable: {exc}", code="unavailable") from exc
+            raise ModelInvocationError(f"{self.provider_label} unavailable: {exc}", code="unavailable") from exc
 
         choices = data.get("choices") or []
         if not choices:
-            raise RuntimeError("OpenRouter returned no choices")
+            raise RuntimeError(f"{self.provider_label} returned no choices")
         self.last_actual_model = str(data.get("model") or provider_model)
         message = choices[0].get("message", {})
         text = str(message.get("content") or "").strip()
         if not text:
             if self.health_probe:
                 return "provider choice received"
-            raise ModelInvocationError("OpenRouter returned an empty response", code="empty")
+            raise ModelInvocationError(f"{self.provider_label} returned an empty response", code="empty")
         return text
 
     def stream_generate(
@@ -622,13 +643,8 @@ class OpenRouterConnector:
         max_output_tokens: int | None = None,
         prevalidated_model: bool = False,
     ):
-        api_key = (self.api_key or os.environ.get("OPENROUTER_API_KEY") or "").strip()
-        if api_key.casefold().startswith("bearer "):
-            api_key = api_key.split(" ", 1)[1].strip()
-        if not api_key:
-            raise RuntimeError("OPENROUTER_API_KEY is not configured")
-
-        provider_model = model if prevalidated_model else resolve_openrouter_model(model, health_probe=self.health_probe)
+        api_key = self._resolved_api_key()
+        provider_model = self._provider_model(model, prevalidated_model=prevalidated_model)
         payload = {
             "model": provider_model,
             "messages": messages,
@@ -638,12 +654,7 @@ class OpenRouterConnector:
         req = urllib.request.Request(
             self.url,
             data=json.dumps(payload).encode("utf-8"),
-            headers={
-                "Authorization": f"Bearer {api_key}",
-                "Content-Type": "application/json",
-                "HTTP-Referer": "http://127.0.0.1:4899",
-                "X-Title": "FusionDesk AI",
-            },
+            headers=self._headers(api_key),
             method="POST",
         )
         try:
@@ -664,21 +675,58 @@ class OpenRouterConnector:
                         yield text
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="replace")
-            raise ModelInvocationError(f"OpenRouter HTTP {exc.code}: {detail}", code=exc.code) from exc
+            raise ModelInvocationError(f"{self.provider_label} HTTP {exc.code}: {detail}", code=exc.code) from exc
         except (TimeoutError, socket.timeout) as exc:
-            raise ModelInvocationError(f"OpenRouter timed out: {exc}", code="timeout") from exc
+            raise ModelInvocationError(f"{self.provider_label} timed out: {exc}", code="timeout") from exc
         except urllib.error.URLError as exc:
-            raise ModelInvocationError(f"OpenRouter unavailable: {exc}", code="unavailable") from exc
+            raise ModelInvocationError(f"{self.provider_label} unavailable: {exc}", code="unavailable") from exc
+
+
+@dataclass
+class OpenAICompatibleConnector(OpenRouterConnector):
+    """Connector for remote or local OpenAI-compatible chat-completions APIs."""
+
+    url: str = ""
+    api_key_environment: str = "FUSIONDESK_OPENAI_API_KEY"
+    require_api_key: bool = False
+    resolve_registered_model: bool = False
+    provider_label: str = "OpenAI-compatible provider"
+    include_openrouter_headers: bool = False
 
 
 @dataclass
 class ExecutionEngine:
     connectors: dict[str, ModelConnector]
     timeout_seconds: int = 60
+    provider_name: str = "openrouter"
 
     @classmethod
     def load(cls) -> "ExecutionEngine":
-        return cls(connectors={"openrouter": OpenRouterConnector()})
+        provider = os.environ.get("FUSIONDESK_MODEL_PROVIDER", "openrouter").strip().casefold()
+        if provider == "openrouter":
+            return cls(connectors={"openrouter": OpenRouterConnector()}, provider_name=provider)
+        if provider in {"openai", "openai_compatible", "local_openai"}:
+            base_url = os.environ.get("FUSIONDESK_OPENAI_BASE_URL", "").strip().rstrip("/")
+            if not base_url:
+                raise RuntimeError(
+                    "FUSIONDESK_OPENAI_BASE_URL is required when FUSIONDESK_MODEL_PROVIDER "
+                    "selects an OpenAI-compatible endpoint."
+                )
+            url = (
+                base_url
+                if base_url.endswith("/chat/completions")
+                else f"{base_url}/chat/completions"
+                if base_url.endswith("/v1")
+                else f"{base_url}/v1/chat/completions"
+            )
+            connector = OpenAICompatibleConnector(
+                api_key=os.environ.get("FUSIONDESK_OPENAI_API_KEY")
+                or os.environ.get("OPENAI_API_KEY"),
+                url=url,
+                require_api_key=provider != "local_openai",
+            )
+            return cls(connectors={"openrouter": connector}, provider_name=provider)
+        raise RuntimeError(f"Unsupported FUSIONDESK_MODEL_PROVIDER: {provider}")
 
     def execute(self, *, task: str, plan: dict[str, Any], memory_context: dict[str, Any] | None = None) -> dict[str, Any]:
         connectors = plan.get("connectors", [])
@@ -698,7 +746,7 @@ class ExecutionEngine:
         last_error = ""
         candidates = self._candidate_models(plan)
         for model in candidates:
-            attempt = {"connector": "openrouter", "model": model}
+            attempt = {"connector": self.provider_name, "model": model}
             started = time.perf_counter()
             try:
                 mark_model_attempt(model)
@@ -738,7 +786,7 @@ class ExecutionEngine:
                     "answer": answer,
                     "plan": plan,
                     "execution": {
-                        "connector": "openrouter",
+                        "connector": self.provider_name,
                         "model": provider_actual_model,
                         "attempts": attempts,
                         **truth,
@@ -772,7 +820,7 @@ class ExecutionEngine:
             "answer": "",
             "plan": plan,
             "execution": {
-                "connector": "openrouter",
+                "connector": self.provider_name,
                 "model": None,
                 "attempts": attempts,
                 **truth,
@@ -796,12 +844,12 @@ class ExecutionEngine:
         last_error = ""
         candidates = self._candidate_models(plan)
         for model in candidates:
-            attempt = {"connector": "openrouter", "model": model}
+            attempt = {"connector": self.provider_name, "model": model}
             answer_parts = []
             started = time.perf_counter()
             try:
                 mark_model_attempt(model)
-                yield {"type": "start", "connector": "openrouter", "model": model}
+                yield {"type": "start", "connector": self.provider_name, "model": model}
                 connector = self.connectors["openrouter"]
                 kwargs = {"model": model, "messages": messages, "timeout": self.timeout_seconds}
                 if "max_output_tokens" in inspect.signature(connector.stream_generate).parameters:
@@ -813,7 +861,7 @@ class ExecutionEngine:
                     yield {"type": "token", "text": text}
                 answer = "".join(answer_parts).strip()
                 if not answer:
-                    raise RuntimeError("OpenRouter returned an empty response")
+                    raise RuntimeError(f"{self.provider_name} returned an empty response")
                 latency_ms = round((time.perf_counter() - started) * 1000)
                 provider_actual_model = str(getattr(connector, "last_actual_model", None) or model)
                 output_tokens = estimate_tokens(answer)
@@ -841,7 +889,7 @@ class ExecutionEngine:
                     "type": "done",
                     "message": answer,
                     "execution": {
-                        "connector": "openrouter",
+                        "connector": self.provider_name,
                         "model": provider_actual_model,
                         "attempts": attempts,
                         **truth,
@@ -875,7 +923,7 @@ class ExecutionEngine:
             "type": "error",
             "message": f"FusionDesk execution failed: {last_error}",
             "execution": {
-                "connector": "openrouter",
+                "connector": self.provider_name,
                 "model": None,
                 "attempts": attempts,
                 **truth,
@@ -932,9 +980,8 @@ class ExecutionEngine:
                 return str(assignment["model"])
         return None
 
-    @classmethod
     def _model_truth(
-        cls,
+        self,
         plan: dict[str, Any],
         candidates: list[str],
         executed_model: str | None,
@@ -942,7 +989,7 @@ class ExecutionEngine:
         *,
         provider_actual_model: str | None = None,
     ) -> dict[str, Any]:
-        requested_model = cls._requested_model(plan)
+        requested_model = self._requested_model(plan)
         selected_model = candidates[0] if candidates else None
         actual_model = provider_actual_model or executed_model
         fallback_used = bool(executed_model and selected_model and executed_model != selected_model)
@@ -1016,7 +1063,7 @@ class ExecutionEngine:
             "requested_model": requested_model,
             "selected_model": selected_model,
             "actual_model": actual_model,
-            "provider": (entry or {}).get("connector") or "openrouter",
+            "provider": self.provider_name,
             "model_provider": model_provider,
             "health_state": effective_health(entry or {}) if entry else "unsupported",
             "fallback_used": fallback_used,

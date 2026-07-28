@@ -1,6 +1,7 @@
 from fusiondesk.core.execution import (
     ExecutionEngine,
     MODEL_PRIORITY,
+    OpenAICompatibleConnector,
     model_max_output_tokens,
     model_orchestrator_metrics,
     model_registry_for_api,
@@ -112,6 +113,35 @@ def test_execution_engine_uses_primary_model_first_without_fallback():
     assert result["execution"]["substitution_type"] == "provider_normalization"
     assert connector.calls == ["anthropic/claude-sonnet-5"]
     assert model_status()["active_model"] == "anthropic/claude-sonnet-5"
+
+
+def test_execution_engine_loads_configured_openai_compatible_provider(monkeypatch):
+    monkeypatch.setenv("FUSIONDESK_MODEL_PROVIDER", "local_openai")
+    monkeypatch.setenv("FUSIONDESK_OPENAI_BASE_URL", "http://127.0.0.1:8080")
+    monkeypatch.delenv("FUSIONDESK_OPENAI_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+
+    engine = ExecutionEngine.load()
+    connector = engine.connectors["openrouter"]
+
+    assert engine.provider_name == "local_openai"
+    assert isinstance(connector, OpenAICompatibleConnector)
+    assert connector.url == "http://127.0.0.1:8080/v1/chat/completions"
+    assert connector.require_api_key is False
+    assert connector.resolve_registered_model is False
+
+
+def test_execution_truth_reports_configured_provider():
+    engine = ExecutionEngine(
+        connectors={"openrouter": SuccessfulConnector()},
+        provider_name="local_openai",
+    )
+
+    result = engine.execute(task="write a campaign", plan=PLAN)
+
+    assert result["execution"]["connector"] == "local_openai"
+    assert result["execution"]["provider"] == "local_openai"
+    assert result["execution"]["attempts"][0]["connector"] == "local_openai"
 
 
 def test_execution_engine_respects_preferred_model_before_global_fallback():
