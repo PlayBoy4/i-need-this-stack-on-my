@@ -111,30 +111,14 @@ class SessionStore:
         if not self.path.exists():
             return {"sessions": {}}
         try:
-            data = json.loads(self.path.read_text(encoding="utf-8"))
-            return data if isinstance(data, dict) and isinstance(data.get("sessions", {}), dict) else {"sessions": {}}
-        except (OSError, json.JSONDecodeError, TypeError, ValueError):
-            backup = self.path.with_suffix(".json.corrupt")
-            try:
-                self.path.replace(backup)
-            except OSError:
-                pass
-            return {"sessions": {}, "recovered_from_corruption": True}
+            return json.loads(self.path.read_text())
+        except Exception:
+            return {"sessions": {}}
 
     def _write_unlocked(self, data: dict) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix(f".json.{os.getpid()}.tmp")
-        try:
-            with tmp.open("w", encoding="utf-8") as handle:
-                json.dump(data, handle, indent=2, sort_keys=True)
-                handle.flush()
-                os.fsync(handle.fileno())
-            os.replace(tmp, self.path)
-        finally:
-            try:
-                tmp.unlink()
-            except FileNotFoundError:
-                pass
+        tmp = self.path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(data, indent=2, sort_keys=True))
+        tmp.replace(self.path)
 
     def get(self, session_id: str) -> dict:
         with self.lock:
