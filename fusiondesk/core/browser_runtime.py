@@ -28,6 +28,12 @@ ROOT = Path(__file__).resolve().parents[2]
 CHROME_PATHS = (
     "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
     "/Applications/Chromium.app/Contents/MacOS/Chromium",
+    "/usr/bin/google-chrome",
+    "/usr/bin/google-chrome-stable",
+    "/usr/bin/chromium",
+    "/usr/bin/chromium-browser",
+    "/usr/bin/microsoft-edge",
+    "/opt/google/chrome/chrome",
 )
 LOOPBACK_FIXTURE_PATH = "/browser-control-test.html"
 LOOPBACK_FIXTURE_PATHS = {LOOPBACK_FIXTURE_PATH, "/test/design-fixtures.html"}
@@ -300,7 +306,16 @@ class BrowserRuntime:
 
     @classmethod
     def detect_runtime(cls) -> dict[str, Any]:
-        candidates = [shutil.which("google-chrome"), shutil.which("chromium"), shutil.which("chromium-browser"), *CHROME_PATHS]
+        candidates = [
+            os.environ.get("FUSIONDESK_BROWSER"),
+            shutil.which("google-chrome"),
+            shutil.which("google-chrome-stable"),
+            shutil.which("chromium"),
+            shutil.which("chromium-browser"),
+            shutil.which("microsoft-edge"),
+            shutil.which("msedge"),
+            *CHROME_PATHS,
+        ]
         binary = next((str(Path(item)) for item in candidates if item and Path(item).is_file() and os.access(item, os.X_OK)), None)
         return {
             "state": "LIVE" if binary else "MISSING_RUNTIME",
@@ -600,6 +615,7 @@ class BrowserRuntime:
             ],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
+            start_new_session=(os.name != "nt"),
         )
         try:
             port_file = Path(profile.name) / "DevToolsActivePort"

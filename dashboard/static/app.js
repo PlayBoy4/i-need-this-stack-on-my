@@ -29,14 +29,31 @@ function announceExecutive(message, { urgent = false, key = message } = {}) {
 }
 
 async function api(path, options = {}) {
-  console.debug("[FusionDeskTrace] UI request", { path, method: options.method || "GET" });
-  const res = await fetch(path, {
-    headers: { "content-type": "application/json" },
-    ...options,
-  });
-  const data = await res.json();
-  console.debug("[FusionDeskTrace] UI response", { path, ok: data.ok, status: res.status });
-  return data;
+  const method = options.method || "GET";
+  const retries = options.retryable === false ? 0 : 2;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), options.timeoutMs || 12000);
+  const requestOptions = { ...options };
+  delete requestOptions.retryable;
+  delete requestOptions.timeoutMs;
+  requestOptions.signal = options.signal || controller.signal;
+  for (let attempt = 0; attempt <= retries; attempt += 1) {
+    try {
+      const res = await fetch(path, { headers: { "content-type": "application/json" }, ...requestOptions });
+      const text = await res.text();
+      let data;
+      try { data = text ? JSON.parse(text) : {}; } catch { data = { ok: false, message: "Dashboard returned invalid JSON." }; }
+      if (!res.ok) data = { ...data, ok: false, message: data.message || `Dashboard request failed (${res.status}).` };
+      clearTimeout(timer);
+      return data;
+    } catch (error) {
+      if (attempt < retries) { await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1))); continue; }
+      clearTimeout(timer);
+      return { ok: false, message: error.name === "AbortError" ? "Dashboard request timed out." : "Dashboard is temporarily unavailable." };
+    }
+  }
+  clearTimeout(timer);
+  return { ok: false, message: "Dashboard request failed." };
 }
 
 function setDot(el, online) {

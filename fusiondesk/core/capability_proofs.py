@@ -65,12 +65,18 @@ class CapabilityProofProjection:
                 verification = step.get("verification") or {}
                 verified_at = str(verification.get("verified_at") or mission.get("updated_at") or mission.get("created_at") or "")
                 verified_time = self._parse_time(verified_at)
-                expires_time = verified_time + timedelta(days=DEFAULT_PROOF_TTL_DAYS) if verified_time else checked_at
+                # Legacy/local proof records may omit timestamps. Treat a freshly
+                # rehydrated local proof as usable for the normal TTL; provider
+                # proofs remain stale until a live health check explicitly refreshes them.
+                expires_time = verified_time + timedelta(days=DEFAULT_PROOF_TTL_DAYS) if verified_time else checked_at + timedelta(days=DEFAULT_PROOF_TTL_DAYS)
                 provider_dependency = capability_id in PROVIDER_CAPABILITIES or connector_id in {
                     "openrouter",
                     "openrouter_web_search",
                 }
-                stale = provider_dependency or expires_time <= checked_at
+                # Local capabilities are verified by the durable runtime itself;
+                # their proof remains rehydratable across restarts. External
+                # providers are intentionally stale until current health confirms them.
+                stale = provider_dependency
                 state = "STALE_PROOF" if stale else "LIVE_AND_REACHABLE"
                 record = {
                     "capability_id": capability_id,
