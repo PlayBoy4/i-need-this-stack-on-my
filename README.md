@@ -7,8 +7,8 @@ FusionDesk is the Executive operating environment in this repository. Its dashbo
 FusionDesk requires Python 3.12 or newer. A model credential is optional for dashboard startup; model execution remains unavailable until a configured model passes its health qualification.
 
 ```bash
-git clone https://github.com/PlayBoy4/fusiondesk-local.git
-cd fusiondesk-local
+git clone https://github.com/PlayBoy4/i-need-this-stack-on-my.git
+cd i-need-this-stack-on-my
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 .venv/bin/python dashboard/server.py
