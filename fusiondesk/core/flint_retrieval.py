@@ -93,6 +93,7 @@ class FlintRetrieval:
         tags: Iterable[str] | None = None,
         scope: str = "project",
         record_id: str | None = None,
+        goal_digest: str | None = None,
         created_at: str | None = None,
     ) -> dict[str, Any]:
         normalized_type = str(record_type or "").strip().casefold()
@@ -131,6 +132,8 @@ class FlintRetrieval:
             "evidence": evidence_copy,
             "evidence_sha256": _sha256_json(evidence_copy),
         }
+        if goal_digest and trusted and normalized_type == "mission":
+            record["goal_digest"] = goal_digest
         path = self.records_dir / f"{identifier}.json"
         with self._lock:
             existing = self._read(path)
@@ -155,8 +158,10 @@ class FlintRetrieval:
         content = str(mission.get("verified_response") or mission.get("final_answer") or "").strip()
         if not content:
             raise ValueError("Mission has no result text to index")
+        goal = _canonical(mission.get("user_goal"))
         return self.store_record(
             record_type="mission",
+            goal_digest=_sha256_json(goal) if goal else None,
             record_id=f"mission-{mission_id}",
             content=content,
             verification_state=verification_state,
@@ -178,17 +183,23 @@ class FlintRetrieval:
         include_untrusted: bool = False,
         scope: str | None = None,
         min_score: float = 0.0,
+        _workflows: dict[tuple[str, ...], list[str]] | None = None,
     ) -> list[dict[str, Any]]:
         text = str(query or "").strip()
         if not text:
             raise ValueError("Flint retrieval query is required")
         bounded_limit = max(1, min(int(limit), 20))
         results = []
+        digest = _sha256_json(_canonical(text))
         for record, path in self._iter_records():
             if not include_untrusted and not record.get("trusted"):
                 continue
             if scope and record.get("scope") != scope:
                 continue
+            if _workflows is not None and record.get("goal_digest") == digest:
+                sequence = self._verified_sequence(record)
+                if sequence and not self.conflicts_for(record["record_id"]):
+                    _workflows.setdefault(sequence, []).append(record["record_id"])
             score, explanation, matched_terms = self._score(text, record)
             if score < float(min_score):
                 continue
@@ -223,9 +234,30 @@ class FlintRetrieval:
         )
         return results[:bounded_limit]
 
+    @staticmethod
+    def _verified_sequence(record: Mapping[str, Any]) -> tuple[str, ...]:
+        """Only recall capability names, never tool arguments or prior permissions."""
+        if (record.get("record_type") != "mission" or record.get("scope") != "project"
+                or record.get("trusted") is not True or record.get("verification_state") != "VERIFIED"):
+            return ()
+        evidence = record.get("evidence")
+        if not isinstance(evidence, list) or _sha256_json(evidence) != record.get("evidence_sha256"):
+            return ()
+        steps = []
+        for item in evidence:
+            if not isinstance(item, Mapping) or item.get("verification_state") != "VERIFIED":
+                return ()
+            name = item.get("capability_used")
+            if not isinstance(name, str) or not re.fullmatch(r"[a-z][a-z0-9_.-]{0,63}", name):
+                return ()
+            if name not in {"memory.save", "memory.recall"}:
+                steps.append(name)
+        return tuple(steps) if 2 <= len(steps) <= 16 else ()
+
     def context_for(self, query: str, *, limit: int = 5) -> dict[str, Any]:
-        results = self.retrieve(query, limit=limit, min_score=0.01)
-        return {
+        workflows: dict[tuple[str, ...], list[str]] = {}
+        results = self.retrieve(query, limit=limit, min_score=0.01, _workflows=workflows)
+        context = {
             "query": query,
             "result_count": len(results),
             "results": results,
@@ -245,6 +277,25 @@ class FlintRetrieval:
                 }
             ],
         }
+
+        # Require independent repeats and abstain when histories disagree.
+        if len(workflows) == 1:
+            sequence, sources = next(iter(workflows.items()))
+            if len(set(sources)) >= 2:
+                context["workflow_hint"] = {
+                    "capabilities": list(sequence), "record_ids": sources[:2], "runs": len(sources),
+                }
+                context["recap"] = (
+                    f"Historical workflow from {len(sources)} verified runs of this request: "
+                    + " -> ".join(sequence)
+                    + ". Advisory only. Check current permissions and verify the new result independently.\n"
+                    + context["recap"]
+                )
+                context["events"].append({
+                    "at": utc_now(), "stage": "memory.workflow_recalled", "type": "memory.workflow_recalled",
+                    "message": "Repeated verified workflow found.", **context["workflow_hint"],
+                })
+        return context
 
     def conflicts_for(self, record_id: str) -> list[dict[str, Any]]:
         conflicts = []
