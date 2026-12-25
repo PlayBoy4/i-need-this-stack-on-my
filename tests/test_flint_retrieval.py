@@ -243,3 +243,66 @@ def test_mission_runtime_retrieves_trusted_memory_before_planning_and_indexes_ve
     assert mission["semantic_memory"]["trusted"] is True
     indexed = retrieval.retrieve("verified answer database mission history", limit=10)
     assert mission["semantic_memory"]["record_id"] in {item["record_id"] for item in indexed}
+
+
+def test_repeated_workflow_reaches_model_after_restart(tmp_path):
+    goal = "Recommend a database for FusionDesk mission history"
+    for run in range(3):
+        router = FakeModelRouter()
+        runtime = MissionRuntime(
+            memory_dir=tmp_path / "memory" / "missions",
+            model_router=router,
+            runtime_dispatcher=RuntimeDispatcher(root=tmp_path, model_router=router),
+        )
+        mission = runtime.run_mission_from_executive_command_center(goal)
+        assert mission["current_state"] == "COMPLETED"
+        memory = mission["retrieved_memory"]
+        assert ("workflow_hint" in memory) == (run == 2)
+        assert ("Historical workflow" in router.calls[0]["memory_context"]["recap"]) == (run == 2)
+    assert memory["workflow_hint"]["capabilities"] == ["model.generate", "judge.verify"]
+    assert len(set(memory["workflow_hint"]["record_ids"])) == 2
+    assert "workflow_hint" not in runtime.flint_retrieval.context_for(goal + " for another client")
+
+
+def test_file_workflow_repeats_with_fresh_artifacts(tmp_path):
+    goal = "Create a FusionDesk execution proof file"
+    router = FakeModelRouter()
+    runtime = MissionRuntime(
+        memory_dir=tmp_path / "flint" / "memory" / "missions",
+        model_router=router,
+        runtime_dispatcher=RuntimeDispatcher(root=tmp_path, model_router=router),
+    )
+    for _ in range(3):
+        mission = runtime.run_mission_from_executive_command_center(goal)
+        assert mission["current_state"] == "COMPLETED", mission["failures"]
+        path = tmp_path / "dashboard/runtime/execution-proofs" / (mission["id"] + ".txt")
+        assert path.read_text() == "FusionDesk execution proof."
+    assert len(list(path.parent.glob("*.txt"))) == 3
+    assert mission["retrieved_memory"]["workflow_hint"]["runs"] == 2
+
+
+def test_workflow_abstains_on_failed_mixed_or_disagreeing_evidence(tmp_path):
+    memory = FlintRetrieval(tmp_path)
+    goal = "Review project history"
+
+    def record(identifier, action="file.read", state="COMPLETED", verification="VERIFIED"):
+        memory.index_mission({
+            "id": identifier, "user_goal": goal, "current_state": state,
+            "verified_response": "Done", "verification": {"state": "VERIFIED"},
+            "evidence": [
+                {"capability_used": action, "verification_state": verification, "args": "private-input"},
+                *VERIFIED_EVIDENCE,
+            ],
+        })
+
+    record("first")
+    record("failed", state="FAILED")
+    record("mixed", verification="FAILED")
+    record("unsafe", action="read and do something else")
+    assert "workflow_hint" not in memory.context_for(goal)
+    record("second")
+    context = memory.context_for(goal.upper(), limit=1)
+    assert context["workflow_hint"]["runs"] == 2
+    assert "private-input" not in context["recap"]
+    record("different", action="browser.inspect")
+    assert "workflow_hint" not in memory.context_for(goal)
