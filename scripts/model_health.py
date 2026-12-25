@@ -39,7 +39,9 @@ def remote_entries() -> list[dict[str, Any]]:
     return [
         item
         for item in load_model_registry().get("models", [])
-        if item.get("connector") == "openrouter" and connector_configured(item)
+        if item.get("connector") == "openrouter"
+        and str(item.get("status") or "").casefold() not in {"offline", "unsupported"}
+        and connector_configured(item)
     ]
 
 
@@ -88,7 +90,12 @@ def run(args: argparse.Namespace) -> tuple[Any, bool]:
             )
             for item in remote_entries()
         ]
-        return results, all(item.get("ok") for item in results) if results else True
+        if not results:
+            print(
+                "No remote models tested. Check OPENROUTER_API_KEY and enabled OpenRouter registry entries.",
+                file=sys.stderr,
+            )
+        return results, bool(results) and all(item.get("ok") for item in results)
     if args.command == "probe-local":
         return local_status(), True
     raise ValueError(f"Unknown command: {args.command}")
@@ -102,7 +109,7 @@ def parser() -> argparse.ArgumentParser:
     subcommands.add_parser("status", help="Show configuration, health, and eligibility")
     one = subcommands.add_parser("probe", help="Probe one known remote model")
     one.add_argument("model")
-    subcommands.add_parser("probe-remote", help="Probe every configured remote model")
+    subcommands.add_parser("probe-remote", help="Probe every enabled, configured remote model")
     subcommands.add_parser("probe-local", help="Report local setup state without starting software")
     return result
 
@@ -117,3 +124,4 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
